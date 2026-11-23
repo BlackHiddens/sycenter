@@ -19,6 +19,51 @@ class Task extends Model
 
     public const HUES = ['blue', 'violet', 'green', 'amber', 'rose', 'slate'];
 
+    /**
+     * Journal tenu tout seul, quel que soit le chemin (tableau, Démarrer, Notes, Veille…) : création, changement
+     * de colonne, étape cochée, relance. C'est la matière du bilan du jour et de la semaine.
+     */
+    protected static function booted(): void
+    {
+        static::created(fn (Task $t) => $t->log('created'));
+
+        static::updated(function (Task $t) {
+            if ($t->wasChanged('status')) {
+                $from = $t->getOriginal('status');
+                $type = match (true) {
+                    $t->status === 'done' => 'done',
+                    $t->status === 'waiting' => 'waiting',
+                    $from === 'done' => 'reopened',
+                    $from === 'waiting' => 'received',
+                    $t->status === 'doing' => 'started',
+                    default => null,
+                };
+                if ($type) {
+                    $t->log($type, $type === 'waiting' ? $t->waiting_for : null);
+                }
+            }
+            if ($t->wasChanged('steps')) {
+                $before = collect($t->getOriginal('steps') ?? [])->where('done', true)->pluck('text')->all();
+                foreach (collect($t->steps ?? [])->where('done', true) as $step) {
+                    if (! in_array($step['text'], $before, true)) {
+                        $t->log('step', $step['text']);
+                    }
+                }
+            }
+            if ($t->wasChanged('follow_ups') && $t->follow_ups > (int) $t->getOriginal('follow_ups')) {
+                $t->log('followup', $t->waiting_for);
+            }
+        });
+    }
+
+    private function log(string $type, ?string $detail = null): void
+    {
+        TaskEvent::create([
+            'user_id' => $this->user_id, 'task_id' => $this->id, 'title' => mb_substr($this->title, 0, 160),
+            'type' => $type, 'detail' => $detail !== null ? mb_substr($detail, 0, 200) : null,
+        ]);
+    }
+
     protected function casts(): array
     {
         return ['due_date' => 'date:Y-m-d', 'completed_at' => 'datetime', 'archived_at' => 'datetime', 'steps' => 'array', 'waiting_since' => 'date:Y-m-d', 'follow_up_on' => 'date:Y-m-d'];

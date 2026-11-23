@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\MethodController;
 use App\Http\Controllers\NoteController;
 use App\Http\Controllers\PracticeController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VeilleController;
@@ -21,6 +23,12 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('app:tasks')->group(function () {
         // Avant la ressource : "tasks/archive" ne doit pas être pris pour l'identifiant d'une tâche.
         Route::get('tasks/archive', [TaskController::class, 'archive'])->name('tasks.archive');
+        Route::get('tasks/report', [ReportController::class, 'show'])->name('tasks.report');
+        Route::put('tasks/report/note', [ReportController::class, 'note'])->name('tasks.report.note');
+        Route::get('tasks/method', [MethodController::class, 'index'])->name('tasks.method');
+        Route::post('tasks/method', [MethodController::class, 'store'])->name('tasks.method.store');
+        Route::put('tasks/method/{rule}', [MethodController::class, 'update'])->name('tasks.method.update');
+        Route::delete('tasks/method/{rule}', [MethodController::class, 'destroy'])->name('tasks.method.destroy');
         Route::delete('tasks/archive', [TaskController::class, 'purge'])->name('tasks.purge');
         Route::post('tasks/archive-done', [TaskController::class, 'archiveDone'])->name('tasks.archive-done');
         Route::post('tasks/{task}/archive', [TaskController::class, 'archiveOne'])->name('tasks.archive-one');

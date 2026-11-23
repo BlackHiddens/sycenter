@@ -90,7 +90,7 @@ export default function AppLayout({ children, breadcrumbs, title, actions, panel
         <TooltipProvider delayDuration={0}>
             <div className="flex min-h-svh pb-14 md:pb-0">
                 <nav aria-label="Applications"
-                    className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around gap-1 border-t px-2 pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-svh md:w-[3.25rem] md:shrink-0 md:flex-col md:justify-start md:border-t-0 md:border-r md:px-0 md:py-2.5">
+                    className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex h-14 print:hidden items-center justify-around gap-1 border-t px-2 pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-svh md:w-[3.25rem] md:shrink-0 md:flex-col md:justify-start md:border-t-0 md:border-r md:px-0 md:py-2.5">
                     <Link href={route('home')} aria-label="Accueil" className="mb-2 hidden md:block">
                         <AppLogoIcon className="size-[2.125rem]" />
                     </Link>
@@ -142,9 +142,9 @@ export default function AppLayout({ children, breadcrumbs, title, actions, panel
                     </DropdownMenu>
                 </nav>
 
-                <div className={cn('grid min-w-0 flex-1 content-start', column && 'grid-cols-[16rem_minmax(0,1fr)] content-stretch')}>
+                <div className={cn('grid min-w-0 flex-1 content-start', column && 'grid-cols-[16rem_minmax(0,1fr)] content-stretch print:grid-cols-1')}>
                     {column && (
-                        <aside className="min-w-0 border-r">
+                        <aside className="min-w-0 border-r print:hidden">
                             <div className="flex h-[3.125rem] items-center gap-2 border-b pr-2 pl-4 text-sm font-semibold">
                                 <span className="min-w-0 flex-1 truncate">{panelTitle}</span>
                                 <button onClick={() => collapse(true)} aria-label="Replier le panneau" title="Replier le panneau" className="text-muted-foreground hover:bg-accent hover:text-foreground grid size-8 place-items-center rounded-md">

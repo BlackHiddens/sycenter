@@ -544,4 +544,72 @@ class PlatformTest extends TestCase
         $this->actingAs($other)->postJson("/veille/{$item->id}/save")->assertForbidden();
         $this->actingAs($other)->postJson("/veille/{$item->id}/task")->assertForbidden();
     }
+
+    /** journal : chaque geste sur une tâche est noté, quel que soit le chemin ; l'occurrence d'une répétition ne l'est pas */
+    public function test_task_journal_records_what_was_done(): void
+    {
+        $user = $this->member(['tasks']);
+        $this->actingAs($user)->post('/tasks', ['title' => 'Recette paie', 'status' => 'todo', 'priority' => 'normal', 'recurrence' => 'weekly',
+            'steps' => [['text' => 'Tester', 'done' => false], ['text' => 'Valider', 'done' => false]]]);
+        $task = $user->tasks()->sole();
+
+        $this->actingAs($user)->put("/tasks/{$task->id}/steps", ['steps' => [['text' => 'Tester', 'done' => true], ['text' => 'Valider', 'done' => false]]]);
+        $this->actingAs($user)->patch("/tasks/{$task->id}/move", ['status' => 'waiting', 'waiting_for' => 'Service paie']);
+        $this->actingAs($user)->post("/tasks/{$task->id}/follow-up");
+        $this->actingAs($user)->patch("/tasks/{$task->id}/move", ['status' => 'done']);
+
+        $events = $user->taskEvents()->orderBy('id')->get();
+        $this->assertSame(['created', 'started', 'step', 'waiting', 'followup', 'done'], $events->pluck('type')->all());
+        $this->assertSame('Tester', $events->firstWhere('type', 'step')->detail);
+        $this->assertSame('Service paie', $events->firstWhere('type', 'waiting')->detail);
+        $this->assertSame(2, $user->tasks()->count()); // l'occurrence suivante existe, sans entrée « Ajoutée » au journal
+        $this->assertSame(1, $events->where('type', 'created')->count());
+    }
+
+    /** bilan : jour et semaine d'après le journal, commentaire de journée, chacun chez soi */
+    public function test_report_shows_the_day_and_the_week(): void
+    {
+        $user = $this->member(['tasks']);
+        $done = $user->tasks()->create(['title' => 'Mise à jour GLPI']);
+        $done->update(['status' => 'done', 'completed_at' => now()]);
+        $user->tasks()->create(['title' => 'Accès VPN', 'status' => 'waiting', 'waiting_for' => 'Jean', 'waiting_since' => today()->subDays(2)]);
+        $user->tasks()->create(['title' => 'Plan de tests', 'status' => 'todo', 'due_date' => today()->addDay()]);
+        $old = $user->tasks()->create(['title' => 'Ancienne']);
+        $old->update(['status' => 'done', 'completed_at' => now()->subDays(20)]);
+
+        $this->actingAs($user)->get('/tasks/report')->assertInertia(fn ($page) => $page->component('tasks/report', false)
+            ->where('period', 'day')->where('from', today()->toDateString())
+            ->has('done', 1)->where('done.0.title', 'Mise à jour GLPI')
+            ->has('waiting', 1)->has('upcoming', 1)->where('next', null));
+        $this->actingAs($user)->get('/tasks/report?period=week')->assertInertia(fn ($page) => $page
+            ->where('period', 'week')->where('from', today()->startOfWeek()->toDateString())->has('done', 1));
+
+        $this->actingAs($user)->put('/tasks/report/note', ['day' => today()->toDateString(), 'note' => 'Réunion utile.'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->get('/tasks/report')->assertInertia(fn ($page) => $page->where('notes.0.note', 'Réunion utile.'));
+        $this->actingAs($user)->put('/tasks/report/note', ['day' => today()->toDateString(), 'note' => '']);
+        $this->assertSame(0, $user->taskDays()->count());
+        $this->actingAs($user)->put('/tasks/report/note', ['day' => today()->addDay()->toDateString(), 'note' => 'Demain'])->assertSessionHasErrors('day');
+
+        $this->actingAs($this->member(['tasks']))->get('/tasks/report')->assertInertia(fn ($page) => $page->has('done', 0)->has('events', 0));
+        $this->actingAs($this->member(['tasks'], 'viewer'))->put('/tasks/report/note', ['day' => today()->toDateString(), 'note' => 'X'])->assertForbidden();
+    }
+
+    /** méthode : conseils proposés, et règles personnelles que seul leur auteur modifie */
+    public function test_method_lists_advices_and_personal_rules(): void
+    {
+        $user = $this->member(['tasks']);
+        $this->actingAs($user)->get('/tasks/method')->assertInertia(fn ($page) => $page->component('tasks/method', false)
+            ->has('advices', count(config('method.advices')))->has('rules', 0));
+        $this->actingAs($user)->get('/tasks')->assertInertia(fn ($page) => $page->has('advices')->has('moments'));
+
+        $this->actingAs($user)->post('/tasks/method', ['moment' => 'morning', 'title' => 'Pas de réunion avant 10 h'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->post('/tasks/method', ['moment' => 'inconnu', 'title' => 'X'])->assertSessionHasErrors('moment');
+        $rule = $user->workRules()->sole();
+        $this->actingAs($user)->put("/tasks/method/{$rule->id}", ['moment' => 'evening', 'title' => 'Bilan avant de partir'])->assertSessionHasNoErrors();
+        $this->assertSame('evening', $rule->fresh()->moment);
+
+        $this->actingAs($this->member(['tasks']))->delete("/tasks/method/{$rule->id}")->assertForbidden();
+        $this->actingAs($user)->delete("/tasks/method/{$rule->id}");
+        $this->assertNull($rule->fresh());
+    }
 }

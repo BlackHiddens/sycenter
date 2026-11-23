@@ -20,7 +20,7 @@ Base de départ : `laravel/react-starter-kit`. L'ancien starter Metronic / Larav
 composer install && npm install && cp .env.example .env && php artisan key:generate
 php artisan migrate && php artisan sycenter:owner mail@exemple.fr "Nom"   # compte propriétaire
 composer run dev          # serveur + Vite
-php artisan test          # 47 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
+php artisan test          # 50 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
 npm run contrast          # contraste WCAG des thèmes, doit rester à 100 %
 npx tsc --noEmit && vendor/bin/pint
 ```
@@ -152,6 +152,22 @@ Il retient **l'image** d'un sujet, pas son titre : tout doit rester graphique.
   ampoule pour une astuce, couleur par catégorie. Recherche sans accents, tous les mots ; touche `/` pour chercher.
   Une carte « Carnet » sur le tableau des tâches cherche et copie sans changer de page (3 résultats).
   Une fiche peut aussi être importée comme liste d'étapes d'une tâche.
+- **Journal** (`task_events`, tenu par `Task::booted()` quel que soit le chemin : tableau, Démarrer, Notes, Veille) :
+  `created`, `started`, `step` (texte de l'étape), `waiting` (qui), `followup`, `received`, `done`, `reopened`. Titre
+  recopié (la tâche peut être renommée ou supprimée). L'occurrence suivante d'une tâche répétée n'est pas notée
+  (`Task::withoutEvents`). Le journal a démarré le 23/11/2026 : avant, seul `completed_at` est connu.
+- **Bilan** (`tasks/report.tsx`, `ReportController`, `?period=day|week&date=`) : chiffres (terminées, étapes,
+  relances, ajoutées), fil de la journée (faits posés sur les heures) ou barres empilées par jour pour la semaine,
+  puis Terminé, Avancé (barre d'étapes + étapes cochées), En attente, Ajouté, À suivre, et un **commentaire libre par
+  jour** (`task_days`). Kevin partage par ses propres moyens : « Copier » produit un texte brut pour un mail ou une
+  messagerie, « Imprimer » passe par l'impression du navigateur (PDF possible) ; rail, panneau et boutons ont
+  `print:hidden`.
+- **Méthode** (`tasks/method.tsx`, `MethodController`, `config/method.php`) : conseils d'organisation rangés par moment
+  (matin, prioriser, pendant la journée, attentes, fin de journée, semaine, métier), proposés par Claude, chacun avec
+  un bouton pour l'appliquer (`?focus=1` ouvre Démarrer sur le tableau). Kevin y ajoute **ses propres règles**
+  (`work_rules`). Ce n'est pas le Carnet : le Carnet garde des commandes, la Méthode dit comment s'organiser.
+  Sur le tableau, un **conseil du moment** (`adviceForNow` dans `components/method.tsx`) : relances dues, plus de
+  3 en cours, vendredi après-midi, après 16 h, avant 10 h, sinon un conseil par jour ; masquable jusqu'au lendemain.
 - **Pastille** sur le rail et l'accueil : tâches du tableau à échéance atteinte + relances dues.
 
 Fuseau de l'application : Europe/Paris (les séries et échéances en dépendent).

@@ -59,6 +59,22 @@ class User extends Authenticatable
         ];
     }
 
+    /** Journal des tâches (bilan), commentaires de journée et règles de travail (méthode). */
+    public function taskEvents(): HasMany
+    {
+        return $this->hasMany(TaskEvent::class);
+    }
+
+    public function taskDays(): HasMany
+    {
+        return $this->hasMany(TaskDay::class);
+    }
+
+    public function workRules(): HasMany
+    {
+        return $this->hasMany(WorkRule::class);
+    }
+
     /** Flux suivis dans l'app Veille. */
     public function feedSources(): HasMany
     {

@@ -1,3 +1,4 @@
+import { type Advice, adviceAction, adviceForNow, type Moment, MomentTile } from '@/components/method';
 import { categoryColors, type Entry, EntryTile, isCode, Kbd, matches, useCopy, useSlashFocus } from '@/components/notebook';
 import { fieldClass, PanelSection, Pill, rowClass } from '@/components/sy';
 import TaskFocus, { reasonFor } from '@/components/task-focus';
@@ -9,13 +10,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import AppLayout from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { Archive, ArrowRight, BellRing, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, CornerDownRight, Flame, NotebookTabs, PartyPopper, Play, Plus, Repeat, Search, Trash2 } from 'lucide-react';
+import { Archive, ArrowRight, BellRing, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, CornerDownRight, Flame, NotebookTabs, PartyPopper, Play, Plus, Repeat, Search, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 
 type Status = 'todo' | 'doing' | 'waiting' | 'done';
 type Task = { id: number; title: string; notes: string | null; status: Status; priority: 'low' | 'normal' | 'high'; tag: string | null; due_date: string | null; completed_at: string | null; recurrence: string | null; steps: Step[] | null;
     icon: string | null; hue: string | null; waiting_for: string | null; waiting_since: string | null; follow_up_on: string | null; follow_ups: number };
-type Props = { tasks: Task[]; archivedCount: number; activity: { date: string; count: number }[]; streak: number; notebook: Entry[]; canWrite: boolean };
+type Props = { tasks: Task[]; archivedCount: number; activity: { date: string; count: number }[]; streak: number; notebook: Entry[]; moments: Record<string, Moment>; advices: Advice[]; canWrite: boolean };
 
 const columns: { key: Status; label: string; color: string }[] = [
     { key: 'todo', label: 'À faire', color: 'var(--chart-1)' },
@@ -47,7 +48,7 @@ const statusFromSteps = (current: Status, steps: Step[]): Status => {
     return current === 'done' ? 'todo' : current;
 };
 
-export default function Tasks({ tasks, archivedCount, activity, streak, notebook, canWrite }: Props) {
+export default function Tasks({ tasks, archivedCount, activity, streak, notebook, moments, advices, canWrite }: Props) {
     const [items, setItems] = useState(tasks);
     const [tag, setTag] = useState<string | null>(null);
     const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -63,12 +64,27 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
     const [whoDraft, setWhoDraft] = useState('');
     const form = useForm(blank);
     useEffect(() => setItems(tasks), [tasks]);
+    // Un conseil de la page Méthode peut ouvrir directement le mode Démarrer (?focus=1).
+    useEffect(() => {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('focus') !== '1') return;
+        setFocusOpen(true);
+        url.searchParams.delete('focus');
+        window.history.replaceState(window.history.state, '', url.toString());
+    }, []);
+    // Conseil du moment : choisi d'après l'heure et l'état du tableau, masquable jusqu'au lendemain sur cet appareil.
+    const [adviceHidden, setAdviceHidden] = useState(() => { try { return localStorage.getItem('advice-hidden') === new Date().toLocaleDateString('en-CA'); } catch { return false; } });
 
     const now = today();
     const isLate = (t: Task) => t.status !== 'done' && !!t.due_date && t.due_date < now;
     const count = (s: Status) => items.filter((t) => t.status === s).length;
     const tags = [...new Set(items.map((t) => t.tag).filter(Boolean) as string[])].sort();
     const shown = tag ? items.filter((t) => t.tag === tag) : items;
+    const advice = adviceForNow(advices, {
+        now: new Date(),
+        doing: items.filter((t) => t.status === 'doing').length,
+        followUps: items.filter((t) => t.status === 'waiting' && !!t.follow_up_on && t.follow_up_on <= now).length,
+    });
     const notebookColor = categoryColors(notebook).color;
     // Sans recherche : les fiches les plus copiées. Avec : les meilleures correspondances, déjà triées par usage.
     const found = notebook.filter((e) => matches(e, lookup)).slice(0, 3);
@@ -212,6 +228,24 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
             {canWrite && <Button size="sm" variant="outline" onClick={() => edit('new')} aria-label="Nouvelle tâche"><Plus /><span className="max-sm:hidden">Nouvelle tâche</span></Button>}
         </>}>
             <Head title="Tâches" />
+            {advice && !adviceHidden && (
+                <section className="bg-card flex min-w-0 items-center gap-3 rounded-[0.875rem] border py-2.5 pr-2.5 pl-3" aria-label="Conseil du moment">
+                    <MomentTile moment={moments[advice.moment]} className="size-9" />
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm leading-snug"><span className="font-semibold">{advice.title}.</span> <span className="text-muted-foreground">{advice.text}</span></p>
+                    </div>
+                    {adviceAction(advice.action) && (
+                        advice.action === 'focus'
+                            ? <Button size="sm" variant="outline" className="shrink-0 max-sm:hidden" onClick={() => setFocusOpen(true)}><Play /> Démarrer</Button>
+                            : <Button size="sm" variant="outline" className="shrink-0 max-sm:hidden" asChild><Link href={adviceAction(advice.action)!.href}>{adviceAction(advice.action)!.label}</Link></Button>
+                    )}
+                    <Button size="sm" variant="ghost" className="text-muted-foreground shrink-0 max-md:hidden" asChild><Link href={route('tasks.method')}>Méthode</Link></Button>
+                    <button onClick={() => { setAdviceHidden(true); try { localStorage.setItem('advice-hidden', new Date().toLocaleDateString('en-CA')); } catch { /* sans stockage, masqué jusqu'au rechargement */ } }}
+                        aria-label="Masquer le conseil jusqu'à demain" title="Masquer jusqu'à demain" className="text-muted-foreground hover:bg-accent hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md">
+                        <X className="size-4" />
+                    </button>
+                </section>
+            )}
             <div className="grid items-start gap-3.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
                 <section className={cn(card, 'md:col-span-2 xl:col-span-1')} aria-label="Maintenant">
                     <h2 className={cardTitle}><CalendarDays className="size-3.5" />Maintenant{focus.length > 0 && <Pill tone={focus.some(isLate) ? 'danger' : 'neutral'}>{focus.length}</Pill>}</h2>

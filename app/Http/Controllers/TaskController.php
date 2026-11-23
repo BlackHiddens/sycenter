@@ -32,6 +32,8 @@ class TaskController extends Controller
             'activity' => collect(range(6, 0))->map(fn ($i) => ['date' => today()->subDays($i)->toDateString(), 'count' => $perDay->get(today()->subDays($i)->toDateString(), 0)]),
             'streak' => $streak,
             'notebook' => $user->practices()->handy()->get(['id', 'title', 'category', 'body', 'uses']),
+            'moments' => config('method.moments'),
+            'advices' => config('method.advices'),
             'canWrite' => $user->canWrite(),
         ]);
     }
@@ -190,7 +192,8 @@ class TaskController extends Controller
         }
 
         $from = $task->due_date && $task->due_date->isFuture() ? $task->due_date->copy() : today();
-        Task::create([
+        // L'occurrence suivante n'est pas une « nouvelle » tâche du jour : pas d'entrée dans le journal.
+        Task::withoutEvents(fn () => Task::create([
             'user_id' => $task->user_id, 'title' => $task->title, 'notes' => $task->notes, 'priority' => $task->priority, 'tag' => $task->tag,
             'recurrence' => $task->recurrence, 'status' => 'todo',
             'steps' => collect($task->steps ?? [])->map(fn ($s) => ['text' => $s['text'], 'done' => false])->all(),
@@ -198,7 +201,7 @@ class TaskController extends Controller
                 'daily' => $from->addDay(), 'weekly' => $from->addWeek(), 'monthly' => $from->addMonthNoOverflow(),
             },
             'position' => Task::where('user_id', $task->user_id)->where('status', 'todo')->max('position') + 1,
-        ]);
+        ]));
         $task->update(['recurrence' => null]);
     }
 
