@@ -10,7 +10,8 @@ class Task extends Model
     /** Une tâche terminée quitte le tableau après ce nombre de jours, même sans archivage manuel. */
     public const ARCHIVE_AFTER_DAYS = 7;
 
-    protected $fillable = ['user_id', 'title', 'notes', 'status', 'priority', 'tag', 'due_date', 'position', 'completed_at', 'recurrence', 'steps', 'archived_at', 'icon', 'hue', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups'];
+    protected $fillable = ['user_id', 'title', 'notes', 'status', 'priority', 'tag', 'due_date', 'position', 'completed_at', 'recurrence', 'steps', 'archived_at', 'icon', 'hue', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups',
+        'kind', 'meeting_at', 'meeting_minutes', 'location', 'attendees', 'size', 'waiting_kind', 'started_at'];
 
     /** Jours d'attente avant de proposer une relance. */
     public const FOLLOW_UP_DAYS = 3;
@@ -18,6 +19,12 @@ class Task extends Model
     public const ICONS = ['server', 'database', 'bug', 'rocket', 'refresh', 'shield', 'key', 'mail', 'phone', 'users', 'calendar', 'file', 'graduation', 'clipboard', 'wrench', 'settings', 'search', 'chart', 'alert', 'lightbulb', 'package', 'monitor', 'message', 'coffee'];
 
     public const HUES = ['blue', 'violet', 'green', 'amber', 'rose', 'slate'];
+
+    /** Taille d'une tâche, à la louche : pas d'heures à saisir, juste « c'est un gros morceau ». */
+    public const SIZES = ['quick', 'half', 'long'];
+
+    /** Ce qu'on attend : une personne se relance, le reste se vérifie. */
+    public const WAITING_KINDS = ['person', 'delivery', 'validation', 'date', 'other'];
 
     /**
      * Journal tenu tout seul, quel que soit le chemin (tableau, Démarrer, Notes, Veille…) : création, changement
@@ -66,7 +73,7 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['due_date' => 'date:Y-m-d', 'completed_at' => 'datetime', 'archived_at' => 'datetime', 'steps' => 'array', 'waiting_since' => 'date:Y-m-d', 'follow_up_on' => 'date:Y-m-d'];
+        return ['due_date' => 'date:Y-m-d', 'completed_at' => 'datetime', 'archived_at' => 'datetime', 'steps' => 'array', 'waiting_since' => 'date:Y-m-d', 'follow_up_on' => 'date:Y-m-d', 'meeting_at' => 'datetime:Y-m-d\\TH:i', 'started_at' => 'datetime'];
     }
 
     /** Dans l'archive : rangée à la main, ou terminée depuis plus de ARCHIVE_AFTER_DAYS jours. */

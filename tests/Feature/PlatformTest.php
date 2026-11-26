@@ -612,4 +612,63 @@ class PlatformTest extends TestCase
         $this->actingAs($user)->delete("/tasks/method/{$rule->id}");
         $this->assertNull($rule->fresh());
     }
+
+    /** réunions, taille, attente qui n'est pas une personne, dupliquer, « en cours depuis » */
+    public function test_meetings_sizes_waiting_kinds_and_duplicate(): void
+    {
+        $user = $this->member(['tasks']);
+        $base = ['status' => 'todo', 'priority' => 'normal'];
+
+        $this->actingAs($user)->post('/tasks', $base + ['title' => 'Comité', 'kind' => 'meeting'])->assertSessionHasErrors('meeting_at');
+        $this->actingAs($user)->post('/tasks', $base + ['title' => 'Comité GLPI', 'kind' => 'meeting', 'meeting_at' => '2026-12-01T14:30',
+            'meeting_minutes' => 60, 'location' => 'Salle B', 'attendees' => 'Jean, Sophie', 'recurrence' => 'weekly'])->assertSessionHasNoErrors();
+        $meeting = $user->tasks()->where('kind', 'meeting')->sole();
+        $this->assertSame(['2026-12-01T14:30', 60, 'Salle B'], [$meeting->meeting_at->format('Y-m-d\TH:i'), $meeting->meeting_minutes, $meeting->location]);
+
+        // Réunion tenue et répétée : la suivante a lieu une semaine plus tard, à la même heure.
+        $this->actingAs($user)->patch("/tasks/{$meeting->id}/move", ['status' => 'done']);
+        $nextOne = $user->tasks()->where('kind', 'meeting')->where('status', 'todo')->sole();
+        $this->assertSame('2026-12-08 14:30', $nextOne->meeting_at->format('Y-m-d H:i'));
+
+        // Repassée en tâche ordinaire, elle perd son horaire et son lieu.
+        $this->actingAs($user)->put("/tasks/{$nextOne->id}", $base + ['title' => 'Comité GLPI', 'kind' => 'task', 'meeting_at' => '2026-12-08T14:30', 'location' => 'Salle B']);
+        $this->assertNull($nextOne->fresh()->meeting_at);
+        $this->assertNull($nextOne->fresh()->location);
+
+        $this->actingAs($user)->post('/tasks', $base + ['title' => 'Licence Office', 'size' => 'long', 'steps' => [['text' => 'Commander', 'done' => true], ['text' => 'Installer', 'done' => false]]])->assertSessionHasNoErrors();
+        $task = $user->tasks()->where('title', 'Licence Office')->sole();
+        $this->assertSame(['long', 'doing'], [$task->size, $task->status]);
+        $this->assertNotNull($task->started_at);
+        $this->actingAs($user)->post('/tasks', $base + ['title' => 'X', 'size' => 'enorme'])->assertSessionHasErrors('size');
+
+        $this->actingAs($user)->patch("/tasks/{$task->id}/move", ['status' => 'waiting', 'waiting_for' => 'Licence', 'waiting_kind' => 'delivery']);
+        $this->assertSame(['waiting', 'delivery', 'Licence'], [$task->fresh()->status, $task->fresh()->waiting_kind, $task->fresh()->waiting_for]);
+
+        $this->actingAs($user)->post("/tasks/{$task->id}/duplicate")->assertRedirect();
+        $copy = $user->tasks()->where('title', 'Licence Office')->where('status', 'todo')->sole();
+        $this->assertSame([['text' => 'Commander', 'done' => false], ['text' => 'Installer', 'done' => false]], $copy->steps);
+        $this->assertNull($copy->waiting_kind);
+        $this->actingAs($this->member(['tasks']))->post("/tasks/{$task->id}/duplicate")->assertForbidden();
+    }
+
+    /** bilan : export en texte et en PDF, avec les réunions de la période */
+    public function test_report_exports_text_and_pdf(): void
+    {
+        $user = $this->member(['tasks']);
+        $user->tasks()->create(['title' => 'Mise à jour GLPI'])->update(['status' => 'done', 'completed_at' => now()]);
+        $user->tasks()->create(['title' => 'Point hebdo', 'kind' => 'meeting', 'meeting_at' => today()->setTime(10, 0), 'location' => 'Teams']);
+        $user->tasks()->create(['title' => 'Licence', 'status' => 'waiting', 'waiting_for' => 'Licence Office', 'waiting_kind' => 'delivery', 'waiting_since' => today()]);
+
+        $txt = $this->actingAs($user)->get('/tasks/report/export?format=txt');
+        $txt->assertOk()->assertHeader('content-type', 'text/plain; charset=UTF-8');
+        $body = $txt->getContent();
+        $this->assertStringContainsString("Terminé (1)\n- Mise à jour GLPI", $body);
+        $this->assertStringContainsString('10h00 Point hebdo (Teams)', $body);
+        $this->assertStringContainsString('Licence : attente : Licence Office', $body);
+
+        $pdf = $this->actingAs($user)->get('/tasks/report/export?format=pdf&period=week');
+        $pdf->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+        $this->actingAs($user)->get('/tasks/report')->assertInertia(fn ($page) => $page->has('meetings', 1)->where('summary.sections.0.key', 'done'));
+    }
 }

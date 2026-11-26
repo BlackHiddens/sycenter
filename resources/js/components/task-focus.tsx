@@ -1,44 +1,75 @@
 import { fieldClass, Pill } from '@/components/sy';
 import { nextIndex, type Step, StepBar } from '@/components/task-steps';
-import { daysSince, TaskTile, WaitingRing } from '@/components/task-visual';
+import { daysSince, MeetingTile, meetingSpan, type Priority, sizes, TaskTile, WaitingRing, waitingKinds, waitingOf, waitingText } from '@/components/task-visual';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { AlarmClock, BellRing, Check, Flame, Hourglass, PartyPopper, Play, SkipForward, Sun, type LucideIcon } from 'lucide-react';
+import { AlarmClock, BellRing, Check, Flame, Hourglass, MapPin, PartyPopper, Play, SkipForward, Sun, type LucideIcon, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export type FocusTask = {
-    id: number; title: string; notes: string | null; status: 'todo' | 'doing' | 'waiting' | 'done'; priority: 'low' | 'normal' | 'high';
+    id: number; title: string; notes: string | null; status: 'todo' | 'doing' | 'waiting' | 'done'; priority: Priority;
     tag: string | null; due_date: string | null; steps: Step[] | null; icon: string | null; hue: string | null;
-    waiting_for: string | null; waiting_since: string | null; follow_up_on: string | null;
+    waiting_for: string | null; waiting_kind: string | null; waiting_since: string | null; follow_up_on: string | null;
+    kind: string; meeting_at: string | null; meeting_minutes: number | null; location: string | null; size: string | null;
 };
 
 type Reason = { rank: number; icon: LucideIcon; label: string; tone: 'danger' | 'warning' | 'neutral' };
 
-/** Pourquoi cette tâche passe maintenant. Le rang fixe l'ordre de passage ; null : pas pour aujourd'hui. */
+/**
+ * Pourquoi cette tâche passe maintenant. Le rang fixe l'ordre de passage ; null : pas pour aujourd'hui.
+ * 0 retard · 1 relance due ou réunion imminente · 2 échéance ou réunion du jour · 3 priorité haute · 4 déjà commencée · 5 le reste.
+ */
 export function reasonFor(t: FocusTask, today: string): Reason | null {
     if (t.status === 'done') return null;
+    if (t.kind === 'meeting') {
+        const d = t.meeting_at?.slice(0, 10);
+        if (!d || d > today) return null;
+        const closing = { rank: 4, icon: Users, label: 'Réunion passée : note la suite et clôture-la', tone: 'neutral' } as const;
+        if (d < today) return closing;
+        // Aujourd'hui : bientôt (moins d'une heure) ou en cours, elle passe en tête ; plus tard, avec les choses du jour ;
+        // finie, il reste à noter ses suites.
+        const start = new Date(`${t.meeting_at!.slice(0, 16)}:00`).getTime();
+        const end = start + (t.meeting_minutes ?? 60) * 6e4;
+        const now = Date.now();
+        if (now > end) return closing;
+        if (now >= start) return { rank: 1, icon: Users, label: 'Réunion en cours', tone: 'warning' };
+        if (start - now <= 36e5) return { rank: 1, icon: Users, label: `Réunion dans ${Math.max(1, Math.round((start - now) / 6e4))} min`, tone: 'warning' };
+        return { rank: 2, icon: Users, label: `Réunion à ${meetingSpan(t.meeting_at, null)}`, tone: 'neutral' };
+    }
     if (t.status === 'waiting') {
         if (!t.follow_up_on || t.follow_up_on > today) return null;
-        return { rank: 1, icon: BellRing, label: `Relancer ${t.waiting_for || 'la personne attendue'}`, tone: 'warning' };
+        const w = waitingOf(t.waiting_kind);
+        return { rank: 1, icon: BellRing, label: `${w.chase} : ${waitingText(t.waiting_kind, t.waiting_for)}`, tone: 'warning' };
     }
     if (t.due_date && t.due_date < today) {
         const n = daysSince(t.due_date, today);
         return { rank: 0, icon: AlarmClock, label: `En retard de ${n} jour${n > 1 ? 's' : ''}`, tone: 'danger' };
     }
     if (t.due_date === today) return { rank: 2, icon: Sun, label: "À faire aujourd'hui", tone: 'warning' };
-    if (t.status === 'doing') return { rank: 3, icon: Play, label: 'Déjà commencée', tone: 'neutral' };
-    if (t.priority === 'high') return { rank: 4, icon: Flame, label: 'Priorité haute', tone: 'neutral' };
-    return { rank: 5, icon: Hourglass, label: 'Ensuite', tone: 'neutral' };
+    if (t.priority === 'high') return { rank: 3, icon: Flame, label: t.status === 'doing' ? 'Priorité haute · déjà commencée' : 'Priorité haute', tone: 'danger' };
+    if (t.status === 'doing') return { rank: 4, icon: Play, label: 'Déjà commencée', tone: 'neutral' };
+    return { rank: 5, icon: Hourglass, label: t.priority === 'low' ? 'Quand tu auras le temps' : 'Ensuite', tone: 'neutral' };
 }
 
-/** Ordre de passage du mode Démarrer : retards, relances, jour même, entamées, prioritaires, puis le reste du tableau. */
-export const focusQueue = (tasks: FocusTask[], today: string) =>
-    tasks.map((t, i) => ({ t, i, r: reasonFor(t, today) })).filter((x) => x.r).sort((a, b) => a.r!.rank - b.r!.rank || a.i - b.i).map((x) => x.t.id);
+const weight: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
+/**
+ * Ordre d'urgence : la raison d'abord, puis la priorité (une haute passe avant une normale de même rang),
+ * puis l'heure de la réunion ou l'échéance la plus proche, puis l'ordre du tableau.
+ */
+export function byUrgency<T extends FocusTask>(list: T[], today: string) {
+    return list.map((t, i) => ({ t, i, r: reasonFor(t, today) }))
+        .filter((x): x is { t: T; i: number; r: Reason } => x.r !== null)
+        .sort((a, b) => a.r.rank - b.r.rank || weight[a.t.priority] - weight[b.t.priority]
+            || (a.t.meeting_at ?? a.t.due_date ?? '9').localeCompare(b.t.meeting_at ?? b.t.due_date ?? '9') || a.i - b.i);
+}
+
+/** Ordre de passage du mode Démarrer. */
+export const focusQueue = (tasks: FocusTask[], today: string) => byUrgency(tasks, today).map((x) => x.t.id);
 
 type Props<T extends FocusTask> = {
     open: boolean; onOpenChange: (open: boolean) => void; tasks: T[]; today: string; canWrite: boolean;
-    onStep: (t: T) => void; onDone: (t: T) => void; onWait: (t: T, who: string) => void;
+    onStep: (t: T) => void; onDone: (t: T) => void; onWait: (t: T, who: string, kind: string) => void;
     onFollowUp: (t: T) => void; onReceived: (t: T) => void;
 };
 
@@ -49,6 +80,7 @@ export default function TaskFocus<T extends FocusTask>({ open, onOpenChange, tas
     const [outcome, setOutcome] = useState<Record<number, 'done' | 'skip' | 'wait'>>({});
     const [asking, setAsking] = useState(false);
     const [who, setWho] = useState('');
+    const [waitKind, setWaitKind] = useState('person');
 
     // La file est figée à l'ouverture : les cartes ne changent pas d'ordre sous les yeux.
     useEffect(() => {
@@ -66,6 +98,7 @@ export default function TaskFocus<T extends FocusTask>({ open, onOpenChange, tas
         setOutcome({ ...outcome, [queue[at]]: kind });
         setAsking(false);
         setWho('');
+        setWaitKind('person');
         setAt(at + 1);
     };
     const steps = current?.steps ?? [];
@@ -94,15 +127,21 @@ export default function TaskFocus<T extends FocusTask>({ open, onOpenChange, tas
                 ) : (
                     <div className="grid gap-5 px-6 pt-7 pb-6">
                         <div className="flex items-center gap-4">
-                            {current.status === 'waiting'
-                                ? <WaitingRing who={current.waiting_for} since={current.waiting_since} followUp={current.follow_up_on} today={today} className="size-20 [&>span]:size-14 [&>span]:text-lg" />
-                                : <TaskTile icon={current.icon} hue={current.hue} tag={current.tag} title={current.title} className="size-20 rounded-2xl text-3xl" />}
+                            {current.kind === 'meeting'
+                                ? <MeetingTile at={current.meeting_at} className="w-20 [&>span:last-child]:py-3 [&>span:last-child]:text-xl" />
+                                : current.status === 'waiting'
+                                    ? <WaitingRing who={current.waiting_for} kind={current.waiting_kind} since={current.waiting_since} followUp={current.follow_up_on} today={today} className="size-20 [&>span]:size-14 [&>span]:text-lg" />
+                                    : <TaskTile icon={current.icon} hue={current.hue} tag={current.tag} title={current.title} priority={current.priority} className="size-20 rounded-2xl text-3xl" />}
                             <div className="grid min-w-0 gap-1.5">
                                 {reason && (
                                     <span className="w-fit"><Pill tone={reason.tone}><reason.icon className="mr-1 inline size-3 align-[-0.125rem]" />{reason.label}</Pill></span>
                                 )}
                                 <p className="text-xl leading-snug font-semibold [overflow-wrap:anywhere]">{current.title}</p>
-                                {current.tag && <span className="w-fit"><Pill>{current.tag}</Pill></span>}
+                                <span className="flex flex-wrap gap-1.5">
+                                    {current.tag && <Pill>{current.tag}</Pill>}
+                                    {current.size && sizes[current.size] && <Pill>{sizes[current.size].label}</Pill>}
+                                    {current.kind === 'meeting' && current.location && <Pill><MapPin className="mr-1 inline size-3 align-[-0.125rem]" />{current.location}</Pill>}
+                                </span>
                             </div>
                         </div>
 
@@ -115,22 +154,32 @@ export default function TaskFocus<T extends FocusTask>({ open, onOpenChange, tas
                         )}
                         {current.status === 'waiting' && (
                             <p className="bg-muted/60 rounded-xl p-4 text-sm">
-                                {`En attente de ${current.waiting_for || 'quelqu’un'} depuis ${daysSince(current.waiting_since, today)} jour${daysSince(current.waiting_since, today) > 1 ? 's' : ''}.`}
+                                {`${(current.waiting_kind ?? 'person') === 'person' ? 'En attente de ' : 'En attente : '}${waitingText(current.waiting_kind, current.waiting_for)}, depuis ${daysSince(current.waiting_since, today)} jour${daysSince(current.waiting_since, today) > 1 ? 's' : ''}.`}
                             </p>
                         )}
                         {current.notes && <p className="text-muted-foreground line-clamp-3 text-sm [overflow-wrap:anywhere] whitespace-pre-line">{current.notes}</p>}
 
                         {asking ? (
-                            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onWait(current, who.trim()); next('wait'); }}>
-                                <input className={fieldClass} autoFocus maxLength={80} placeholder="J'attends qui ? (éditeur, collègue…)" value={who} onChange={(e) => setWho(e.target.value)} aria-label="En attente de" />
-                                <Button type="submit">Valider</Button>
+                            <form className="grid gap-2.5" onSubmit={(e) => { e.preventDefault(); onWait(current, who.trim(), waitKind); next('wait'); }}>
+                                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="J'attends">
+                                    {Object.entries(waitingKinds).map(([k, w]) => (
+                                        <button type="button" key={k} role="radio" aria-checked={waitKind === k} onClick={() => setWaitKind(k)}
+                                            className={cn('flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium', waitKind === k ? 'border-foreground/50 bg-accent' : 'text-muted-foreground hover:bg-accent/60')}>
+                                            <w.icon className="size-3.5" />{w.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex gap-2">
+                                    <input className={fieldClass} autoFocus maxLength={80} placeholder={`${waitingOf(waitKind).ask} ${waitingOf(waitKind).placeholder}`} value={who} onChange={(e) => setWho(e.target.value)} aria-label="Ce que j'attends" />
+                                    <Button type="submit">Valider</Button>
+                                </div>
                             </form>
                         ) : (
                             <div className="flex flex-wrap gap-2">
                                 {canWrite && current.status === 'waiting' && (
                                     <>
-                                        <Button onClick={() => { onFollowUp(current); next('done'); }}><BellRing /> J'ai relancé</Button>
-                                        <Button variant="outline" onClick={() => { onReceived(current); next('done'); }}><Check /> Reçu</Button>
+                                        <Button onClick={() => { onFollowUp(current); next('done'); }}><BellRing /> {waitingOf(current.waiting_kind).chased}</Button>
+                                        <Button variant="outline" onClick={() => { onReceived(current); next('done'); }}><Check /> {waitingOf(current.waiting_kind).got}</Button>
                                     </>
                                 )}
                                 {canWrite && current.status !== 'waiting' && (
@@ -140,9 +189,9 @@ export default function TaskFocus<T extends FocusTask>({ open, onOpenChange, tas
                                             if (steps.length && ni >= 0) onStep(current); else onDone(current);
                                             next('done');
                                         }}>
-                                            <Check /> {steps.length && ni >= 0 && ni < steps.length - 1 ? 'Étape faite' : "C'est fait"}
+                                            <Check /> {steps.length && ni >= 0 && ni < steps.length - 1 ? 'Étape faite' : current.kind === 'meeting' ? 'Réunion tenue' : "C'est fait"}
                                         </Button>
-                                        <Button variant="outline" onClick={() => setAsking(true)}><Hourglass /> J'attends quelqu'un</Button>
+                                        {current.kind !== 'meeting' && <Button variant="outline" onClick={() => setAsking(true)}><Hourglass /> J'attends</Button>}
                                     </>
                                 )}
                                 <Button variant="ghost" className="ml-auto" onClick={() => next('skip')}><SkipForward /> Plus tard</Button>

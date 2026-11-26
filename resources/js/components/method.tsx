@@ -32,9 +32,9 @@ export function MomentTile({ moment, className }: { moment: Moment; className?: 
 
 /**
  * Le conseil qui colle au moment : relances dues, trop de tâches en cours, vendredi après-midi, fin ou début de
- * journée ; sinon un conseil différent chaque jour.
+ * journée ; sinon un conseil différent chaque heure. `skip` passe au suivant.
  */
-export function adviceForNow(advices: Advice[], ctx: { now: Date; doing: number; followUps: number }): Advice | null {
+export function adviceForNow(advices: Advice[], ctx: { now: Date; doing: number; followUps: number }, skip = 0): Advice | null {
     const by = (key: string) => advices.find((a) => a.key === key) ?? null;
     const h = ctx.now.getHours();
     const pick =
@@ -44,7 +44,9 @@ export function adviceForNow(advices: Advice[], ctx: { now: Date; doing: number;
         (h >= 16 && by('daily-review')) ||
         (h < 10 && by('start')) ||
         null;
-    if (pick) return pick;
+    if (pick && skip === 0) return pick;
+    // Hors situation particulière, le conseil change toutes les heures ; « un autre » fait défiler la liste.
     const day = Math.floor((ctx.now.getTime() - new Date(ctx.now.getFullYear(), 0, 0).getTime()) / 864e5);
-    return advices.length ? advices[day % advices.length] : null;
+    const slot = day * 24 + h;
+    return advices.length ? advices[(slot * 7 + skip) % advices.length] : null;
 }

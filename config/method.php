@@ -27,7 +27,7 @@ return [
         ['key' => 'focus-block', 'moment' => 'during', 'title' => 'Des blocs de concentration', 'text' => '45 minutes sur une seule tâche, messagerie fermée, puis 5 minutes de pause.', 'action' => null],
         ['key' => 'note-it', 'moment' => 'during', 'title' => 'Note la commande qui a marché', 'text' => 'Elle va dans le Carnet tout de suite, pas « plus tard » : plus tard, tu l’auras oubliée.', 'action' => 'notebook'],
 
-        ['key' => 'who-when', 'moment' => 'waiting', 'title' => 'Toujours un nom et une date', 'text' => 'Quand tu attends quelqu’un, passe la tâche en attente : qui, et quand relancer. Sinon ça s’oublie.', 'action' => 'board'],
+        ['key' => 'who-when', 'moment' => 'waiting', 'title' => 'Toujours un quoi et une date', 'text' => 'Quand tu attends une personne, une livraison ou une validation, passe la tâche en attente : quoi, et quand faire le point. Sinon ça s’oublie.', 'action' => 'board'],
         ['key' => 'short-chase', 'moment' => 'waiting', 'title' => 'Une relance courte et datée', 'text' => '« Je reviens vers toi pour X, demandé le 12. As-tu un retour ? » Une ligne suffit.', 'action' => null],
 
         ['key' => 'daily-review', 'moment' => 'evening', 'title' => 'Bilan de cinq minutes', 'text' => 'Avant de partir, regarde ton bilan du jour : ce qui est fait, ce qui attend, ce qui reste.', 'action' => 'report-day'],
@@ -37,7 +37,9 @@ return [
         ['key' => 'share', 'moment' => 'week', 'title' => 'Montre ton avancement', 'text' => 'Le bilan de la semaine se copie en un clic pour ton responsable : ton travail devient visible.', 'action' => 'report-week'],
 
         ['key' => 'trace', 'moment' => 'job', 'title' => 'Trace chaque intervention', 'text' => 'Mise à jour, incident, paramétrage : une tâche avec son image. Dans trois mois, tu sauras ce qui a été fait et quand.', 'action' => null],
-        ['key' => 'release', 'moment' => 'job', 'title' => 'Une liste pour chaque mise en production', 'text' => 'Prévenir, sauvegarder, tester, garder le retour arrière prêt : une fiche du Carnet, reprise en étapes à chaque fois.', 'action' => 'notebook'],
+        ['key' => 'release', 'moment' => 'job', 'title' => 'Une liste pour chaque mise en production', 'text' => 'Prévenir, sauvegarder, tester, garder le retour arrière prêt : écris-le en étapes une fois, puis « Dupliquer » la tâche à chaque mise en production.', 'action' => 'board'],
+        ['key' => 'meeting-out', 'moment' => 'during', 'title' => 'Une réunion se termine par des actions', 'text' => 'Avant de clôturer la réunion, note ses suites en étapes ou en tâches, avec un nom et une date.', 'action' => null],
+        ['key' => 'big-first', 'moment' => 'priorities', 'title' => 'Le gros morceau le matin', 'text' => 'Une tâche marquée « gros morceau » passe quand tu es frais ; les tâches rapides remplissent les creux.', 'action' => null],
         ['key' => 'users-first', 'moment' => 'job', 'title' => 'Prévenir avant, pas après', 'text' => 'Une coupure annoncée la veille passe bien ; la même, découverte par les utilisateurs, devient un incident.', 'action' => null],
     ],
 ];

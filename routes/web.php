@@ -25,6 +25,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('tasks/archive', [TaskController::class, 'archive'])->name('tasks.archive');
         Route::get('tasks/report', [ReportController::class, 'show'])->name('tasks.report');
         Route::put('tasks/report/note', [ReportController::class, 'note'])->name('tasks.report.note');
+        Route::get('tasks/report/export', [ReportController::class, 'export'])->name('tasks.report.export');
         Route::get('tasks/method', [MethodController::class, 'index'])->name('tasks.method');
         Route::post('tasks/method', [MethodController::class, 'store'])->name('tasks.method.store');
         Route::put('tasks/method/{rule}', [MethodController::class, 'update'])->name('tasks.method.update');
@@ -35,6 +36,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('tasks/{task}/restore', [TaskController::class, 'restore'])->name('tasks.restore');
         Route::put('tasks/{task}/steps', [TaskController::class, 'steps'])->name('tasks.steps');
         Route::post('tasks/{task}/follow-up', [TaskController::class, 'followUp'])->name('tasks.follow-up');
+        Route::post('tasks/{task}/duplicate', [TaskController::class, 'duplicate'])->name('tasks.duplicate');
         Route::resource('tasks', TaskController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::patch('tasks/{task}/move', [TaskController::class, 'move'])->name('tasks.move');
         Route::post('practices/{practice}/used', [PracticeController::class, 'used'])->name('practices.used');

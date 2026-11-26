@@ -1,14 +1,15 @@
 import { fieldClass, Pill } from '@/components/sy';
 import { type Step, StepBar } from '@/components/task-steps';
-import { daysSince, TaskTile, WaitingRing } from '@/components/task-visual';
+import { Attendees, daysSince, MeetingTile, meetingSpan, type Priority, TaskTile, WaitingRing, waitingText } from '@/components/task-visual';
 import TasksPanel from '@/components/tasks-panel';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import AppLayout from '@/layouts/app-layout';
 import { cn } from '@/lib/utils';
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    BellRing, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheckBig, ClipboardCopy, Footprints, Hourglass, Inbox, type LucideIcon,
-    MessageSquareText, Play, Plus, Printer, RotateCcw, TrendingUp,
+    BellRing, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheckBig, ClipboardCopy, Download, FileText, Footprints, Hourglass, Inbox, type LucideIcon,
+    MapPin, MessageSquareText, Play, Plus, Printer, RotateCcw, TrendingUp, Users,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 
@@ -16,11 +17,14 @@ type Type = 'created' | 'started' | 'step' | 'waiting' | 'followup' | 'received'
 type Ev = { id: number; task_id: number | null; title: string; type: Type; detail: string | null; created_at: string };
 type T = {
     id: number; title: string; status: string; tag: string | null; icon: string | null; hue: string | null; steps: Step[] | null; due_date: string | null;
-    completed_at: string | null; waiting_for: string | null; waiting_since: string | null; follow_up_on: string | null; follow_ups: number;
+    completed_at: string | null; waiting_for: string | null; waiting_kind: string | null; waiting_since: string | null; follow_up_on: string | null; follow_ups: number;
+    kind: string; meeting_at: string | null; meeting_minutes: number | null; location: string | null; attendees: string | null; priority?: Priority;
 };
+/** Le bilan prêt à partager, calculé par le serveur (le même que le fichier .txt et le PDF). */
+type Summary = { title: string; sections: { key: string; title: string; lines: string[] }[]; comments: { day: string; label: string; text: string }[] };
 type Props = {
     period: 'day' | 'week'; date: string; from: string; to: string; prev: string; next: string | null;
-    events: Ev[]; done: T[]; tasks: T[]; waiting: T[]; upcoming: T[]; notes: { day: string; note: string }[];
+    events: Ev[]; done: T[]; tasks: T[]; waiting: T[]; meetings: T[]; upcoming: T[]; notes: { day: string; note: string }[]; summary: Summary;
     openTasks: number; practiceCount: number; archivedCount: number; canWrite: boolean;
 };
 
@@ -58,7 +62,7 @@ function Section({ icon: Icon, title, count, children, className }: { icon: Luci
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-sm">{children}</p>;
 
-export default function Report({ period, from, to, prev, next, events, done, tasks, waiting, upcoming, notes, openTasks, practiceCount, archivedCount, canWrite }: Props) {
+export default function Report({ period, from, to, prev, next, events, done, tasks, waiting, meetings, upcoming, notes, summary, openTasks, practiceCount, archivedCount, canWrite }: Props) {
     const week = period === 'week';
     const today = new Date().toLocaleDateString('en-CA');
     const byId = new Map(tasks.concat(done, waiting, upcoming).map((t) => [t.id, t]));
@@ -81,22 +85,23 @@ export default function Report({ period, from, to, prev, next, events, done, tas
 
     const heading = week ? `Semaine du ${short(from)} au ${short(to)}` : cap(long(from));
     const [copied, setCopied] = useState(false);
+    // Le commentaire du jour en cours de saisie remplace celui du serveur : on copie ce qu'on voit.
+    const comments = week ? summary.comments : note.trim() ? [{ day: from, label: '', text: note.trim() }] : [];
+    const asText = () => [summary.title, '', ...summary.sections.flatMap((s) => [`${s.title} (${s.lines.length})`, ...s.lines.map((l) => `- ${l}`), '']),
+        ...(comments.length ? ['Commentaire', ...comments.map((c) => (week ? `${c.label} : ${c.text}` : c.text))] : [])].join('\n').trim();
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    /** Version mise en forme (titres et puces) pour un mail ou Teams ; le texte brut reste là pour les autres. */
+    const asHtml = () => `<h3>${esc(summary.title)}</h3>` + summary.sections.map((s) => `<p><b>${esc(s.title)}</b> (${s.lines.length})</p><ul>${s.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`).join('')
+        + (comments.length ? `<p><b>Commentaire</b></p>${comments.map((c) => `<p>${week ? `<i>${esc(c.label)}</i> : ` : ''}${esc(c.text).replace(/\n/g, '<br>')}</p>`).join('')}` : '');
     const copy = () => {
-        const L: string[] = [week ? `Bilan de la semaine du ${long(from)} au ${long(to)}` : `Bilan du ${long(from)}`, ''];
-        const block = (title: string, lines: string[]) => { if (lines.length) L.push(`${title} (${lines.length})`, ...lines.map((l) => `- ${l}`), ''); };
-        block('Terminé', done.map((t) => t.title + (week && t.completed_at ? ` (${day(t.completed_at).toLocaleDateString('fr-FR', { weekday: 'long' })})` : '')));
-        block('Avancé', advanced.map((a) => {
-            const s = a.task?.steps ?? [];
-            const progress = s.length ? ` (${s.filter((x) => x.done).length}/${s.length} étapes)` : '';
-            return a.title + progress + (a.steps.length ? ` : ${a.steps.join(', ')}` : '');
-        }));
-        block('En attente', waiting.map((t) => `${t.title} : attente de ${t.waiting_for || 'retour'} depuis ${plural(daysSince(t.waiting_since, today), 'jour')}${chased.has(t.id) ? ', relancé' : ''}`));
-        block('Ajouté', added.map((e) => e.title));
-        block(week ? 'La semaine prochaine' : 'À suivre', upcoming.map((t) => t.title + (t.due_date ? ` (échéance ${short(t.due_date)})` : t.status === 'doing' ? ' (en cours)' : '')));
-        const comments = week ? notes.map((n) => `${cap(long(n.day))} : ${n.note}`) : note.trim() ? [note.trim()] : [];
-        if (comments.length) L.push('Commentaire', ...comments, '');
-        navigator.clipboard.writeText(L.join('\n').trim()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
+        const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1800); };
+        const plain = asText();
+        if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+            navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }), 'text/html': new Blob([asHtml()], { type: 'text/html' }) })])
+                .then(done).catch(() => navigator.clipboard.writeText(plain).then(done).catch(() => {}));
+        } else navigator.clipboard.writeText(plain).then(done).catch(() => {});
     };
+    const exportUrl = (format: 'txt' | 'pdf') => route('tasks.report.export', { period, date: from, format });
 
     const kpis: [LucideIcon, number, string, string][] = [
         [CircleCheckBig, done.length, done.length > 1 ? 'terminées' : 'terminée', 'var(--success)'],
@@ -119,10 +124,22 @@ export default function Report({ period, from, to, prev, next, events, done, tas
         <AppLayout title="Bilan" panel={panel} panelTitle="Tâches"
             actions={
                 <div className="flex gap-1.5 print:hidden">
-                    <Button size="sm" variant="outline" onClick={copy} title="Copier le bilan en texte, pour un mail ou une messagerie">
+                    <Button size="sm" variant="outline" onClick={copy} title="Copier le bilan en liste, pour un mail ou Teams">
                         {copied ? <Check /> : <ClipboardCopy />}<span className="max-sm:sr-only">{copied ? 'Copié' : 'Copier'}</span>
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => window.print()} title="Imprimer, ou enregistrer en PDF"><Printer /><span className="max-sm:sr-only">Imprimer</span></Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button size="sm" variant="outline"><Download /><span className="max-sm:sr-only">Exporter</span><ChevronDown className="opacity-60" /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-56">
+                            <DropdownMenuLabel>Le bilan en fichier</DropdownMenuLabel>
+                            <DropdownMenuItem asChild><a href={exportUrl('pdf')}><FileText className="mr-2 size-4" />PDF, prêt à envoyer</a></DropdownMenuItem>
+                            <DropdownMenuItem asChild><a href={exportUrl('txt')}><FileText className="mr-2 size-4" />Texte (.txt)</a></DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={copy}><ClipboardCopy className="mr-2 size-4" />Copier en liste</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => window.print()}><Printer className="mr-2 size-4" />Imprimer</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
             }>
             <Head title={`Bilan · ${heading}`} />
@@ -218,6 +235,26 @@ export default function Report({ period, from, to, prev, next, events, done, tas
                         )}
                     </Section>
 
+                    {meetings.length > 0 && (
+                        <Section icon={Users} title="Réunions" count={meetings.length}>
+                            <ul className="grid gap-2.5">
+                                {meetings.map((t) => (
+                                    <li key={t.id} className="flex min-w-0 items-center gap-2.5">
+                                        <MeetingTile at={t.meeting_at} />
+                                        <span className="grid min-w-0 flex-1 gap-0.5">
+                                            <span className="text-sm font-medium [overflow-wrap:anywhere]">{t.title}</span>
+                                            <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+                                                {meetingSpan(t.meeting_at, t.meeting_minutes)}
+                                                {t.location && <span className="flex items-center gap-1"><MapPin className="size-3" />{t.location}</span>}
+                                            </span>
+                                        </span>
+                                        <Attendees names={t.attendees} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </Section>
+                    )}
+
                     <Section icon={Footprints} title="Avancé" count={advanced.length}>
                         {advanced.length === 0 ? <Empty>Aucune étape cochée sur une tâche encore ouverte.</Empty> : (
                             <ul className="grid gap-3">
@@ -240,10 +277,10 @@ export default function Report({ period, from, to, prev, next, events, done, tas
                             <ul className="grid gap-2.5">
                                 {waiting.map((t) => (
                                     <li key={t.id} className="flex min-w-0 items-center gap-2.5">
-                                        <WaitingRing who={t.waiting_for} since={t.waiting_since} followUp={t.follow_up_on} today={today} className="size-9 [&>span]:size-6 [&>span]:text-[0.6rem]" />
+                                        <WaitingRing who={t.waiting_for} kind={t.waiting_kind} since={t.waiting_since} followUp={t.follow_up_on} today={today} className="size-9 [&>span]:size-6 [&>span]:text-[0.6rem]" />
                                         <span className="grid min-w-0 flex-1">
                                             <span className="text-sm font-medium [overflow-wrap:anywhere]">{t.title}</span>
-                                            <span className="text-muted-foreground text-xs">{`${t.waiting_for || 'Retour attendu'} · depuis ${plural(daysSince(t.waiting_since, today), 'jour')}`}</span>
+                                            <span className="text-muted-foreground text-xs">{`${waitingText(t.waiting_kind, t.waiting_for)} · depuis ${plural(daysSince(t.waiting_since, today), 'jour')}`}</span>
                                         </span>
                                         {chased.has(t.id) && <Pill tone="warning">Relancé</Pill>}
                                     </li>
@@ -276,7 +313,8 @@ export default function Report({ period, from, to, prev, next, events, done, tas
                                     <li key={t.id} className="flex min-w-0 items-center gap-2.5">
                                         <TaskTile icon={t.icon} hue={t.hue} tag={t.tag} title={t.title} className="size-8" />
                                         <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{t.title}</span>
-                                        {t.due_date ? <Pill tone={t.due_date < today ? 'danger' : t.due_date === today ? 'warning' : 'neutral'}>{short(t.due_date)}</Pill> : <Pill>En cours</Pill>}
+                                        {t.kind === 'meeting' && t.meeting_at ? <Pill>{`${short(t.meeting_at.slice(0, 10))} · ${meetingSpan(t.meeting_at, null)}`}</Pill>
+                                            : t.due_date ? <Pill tone={t.due_date < today ? 'danger' : t.due_date === today ? 'warning' : 'neutral'}>{short(t.due_date)}</Pill> : <Pill>En cours</Pill>}
                                     </li>
                                 ))}
                             </ul>

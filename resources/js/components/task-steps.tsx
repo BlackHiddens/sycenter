@@ -4,9 +4,8 @@ import { Check, Footprints, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 export type Step = { text: string; done: boolean };
-export type Template = { id: number; title: string; body: string };
 
-/** Une fiche du carnet devient une liste d'étapes : une ligne = une étape, sans numéros ni puces. */
+/** Un texte devient une liste d'étapes : une ligne = une étape, sans numéros ni puces. */
 export function stepsFrom(body: string): Step[] {
     return body
         .split('\n')
@@ -30,7 +29,7 @@ export function StepBar({ steps, className }: { steps: Step[]; className?: strin
 }
 
 /** Le parcours d'une tâche : étapes reliées par un trait, la prochaine mise en avant. Chaque changement est transmis aussitôt. */
-export function StepPath({ steps, onChange, templates, canWrite }: { steps: Step[]; onChange: (steps: Step[]) => void; templates: Template[]; canWrite: boolean }) {
+export function StepPath({ steps, onChange, canWrite }: { steps: Step[]; onChange: (steps: Step[]) => void; canWrite: boolean }) {
     const [draft, setDraft] = useState('');
     const next = nextIndex(steps);
     const add = () => {
@@ -82,13 +81,6 @@ export function StepPath({ steps, onChange, templates, canWrite }: { steps: Step
                 <div className="flex flex-wrap gap-2">
                     <input className={cn(fieldClass, 'min-w-0 flex-1')} aria-label="Nouvelle étape" placeholder="Ajouter une étape, puis Entrée" maxLength={160} value={draft}
                         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
-                    {templates.length > 0 && (
-                        <select className={cn(fieldClass, 'w-auto max-w-full')} aria-label="Reprendre les étapes d'une fiche" value=""
-                            onChange={(e) => { const t = templates.find((x) => x.id === Number(e.target.value)); if (t) onChange([...steps, ...stepsFrom(t.body)].slice(0, 30)); }}>
-                            <option value="">Depuis une fiche…</option>
-                            {templates.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-                        </select>
-                    )}
                 </div>
             )}
         </div>

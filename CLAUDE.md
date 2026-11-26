@@ -20,7 +20,7 @@ Base de départ : `laravel/react-starter-kit`. L'ancien starter Metronic / Larav
 composer install && npm install && cp .env.example .env && php artisan key:generate
 php artisan migrate && php artisan sycenter:owner mail@exemple.fr "Nom"   # compte propriétaire
 composer run dev          # serveur + Vite
-php artisan test          # 50 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
+php artisan test          # 52 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
 npm run contrast          # contraste WCAG des thèmes, doit rester à 100 %
 npx tsc --noEmit && vendor/bin/pint
 ```
@@ -118,18 +118,34 @@ Il retient **l'image** d'un sujet, pas son titre : tout doit rester graphique.
   incident, recette, formation…) sur une tuile colorée. Sans choix, initiale du titre et couleur de l'étiquette (les
   tâches d'un même sujet se ressemblent). Listes alignées sur `Task::ICONS` / `Task::HUES`. Teintes assez foncées pour
   du blanc dessus.
-- **En attente** (4e colonne, statut `waiting`, colonnes `waiting_for`, `waiting_since`, `follow_up_on`, `follow_ups`) :
-  passer une tâche en attente demande « j'attends qui ? ». La carte montre les initiales dans un **anneau** qui se
-  remplit jusqu'à la relance (bleu, puis ambre quand il faut relancer, rouge quand c'est très dépassé). « Relancer »
-  repousse de `Task::FOLLOW_UP_DAYS` jours, « Reçu » repasse en cours. Les étapes cochées ne sortent pas de l'attente.
-  Relances dues : dans la pastille et dans « Maintenant ».
+- **En attente** (4e colonne, statut `waiting`, colonnes `waiting_for`, `waiting_kind`, `waiting_since`, `follow_up_on`,
+  `follow_ups`) : passer une tâche en attente demande « j'attends quoi ? » : une personne, une livraison, une validation,
+  une date ou autre chose (`Task::WAITING_KINDS`, libellés dans `waitingKinds` de `task-visual.tsx`). L'**anneau** se
+  remplit jusqu'à la date de relance (bleu, ambre quand c'est le moment, rouge si très dépassé) et montre les initiales
+  d'une personne, sinon le pictogramme du type. Une personne se relance (« Relancer », « Reçu ») ; le reste se vérifie
+  (« Vérifier » / « Faire le point », « Arrivé », « Validé », « Débloqué »). Le report vaut `Task::FOLLOW_UP_DAYS` jours.
+  Les étapes cochées ne sortent pas de l'attente. Relances dues : dans la pastille et dans « Maintenant ».
 - **Démarrer** (`components/task-focus.tsx`) : une seule grande carte à la fois, file figée à l'ouverture
-  (`focusQueue`) : retards, relances dues, échéances du jour, tâches entamées, priorités hautes, puis le reste. Chaque
-  carte dit pourquoi elle passe (`reasonFor`). Gestes : Étape faite / C'est fait, J'attends quelqu'un, Plus tard.
+  (`focusQueue`, ordre `byUrgency`, aussi utilisé par « Maintenant ») : retards, relances dues et réunion imminente,
+  échéances et réunions du jour, **priorités hautes** (même déjà commencées), tâches entamées, puis le reste ; à rang
+  égal, la priorité départage (haute, normale, basse), puis l'heure ou l'échéance. Kevin avait remarqué que la priorité
+  ne changeait pas l'ordre : c'est corrigé. Chaque carte dit pourquoi elle passe (`reasonFor`). Gestes : Étape faite /
+  C'est fait (Réunion tenue), J'attends, Plus tard.
+- **Priorité visible** : flamme rouge sur l'image de la tâche, bordure gauche rouge et pastille « Prioritaire » ;
+  une priorité basse a une bordure grise et passe en dernier. Choix par trois boutons dans le formulaire.
+- **Taille à la louche** (`size` : rapide, demi-journée, gros morceau ; `Task::SIZES`) au lieu d'heures saisies (Kevin
+  n'a ni la discipline ni des estimations justes : avis donné et accepté). « En cours depuis N j » vient de `started_at`,
+  posé au passage en cours et effacé au retour à faire.
+- **Réunions** (`kind = meeting`, `meeting_at`, `meeting_minutes`, `location`, `attendees`) : carte au design apaisé
+  (fond teinté bleu-vert `MEETING`, coins arrondis, bloc d'agenda jour/heure, pastilles des participants), pas
+  d'échéance ni de taille. Les étapes servent à préparer et noter les suites. Une réunion répétée garde son heure.
+  Le formulaire bascule Tâche / Réunion ; repasser en tâche efface horaire et lieu.
+- **Dupliquer** (`tasks.duplicate`) : copie à faire, étapes décochées, pour une procédure qui revient (remplace l'ancien
+  import d'une fiche du Carnet en étapes, retiré : Kevin ne comprenait pas cette liste déroulante).
+- **Supprimer depuis la carte** : corbeille, premier clic « Supprimer ? », second clic pour confirmer (3 s).
 - **Étapes** (`steps`, JSON `[{text, done}]` sur la tâche ; dessin dans `components/task-steps.tsx`) : barre segmentée sur
   chaque carte, et sous la barre la **prochaine étape**, cochable d'un clic. Dans la fenêtre d'une tâche, un parcours
-  vertical (pastilles reliées) enregistré à chaque clic par `tasks.steps`. Une fiche du carnet peut être
-  importée comme liste d'étapes (une ligne = une étape, numéros et puces retirés).
+  vertical (pastilles reliées) enregistré à chaque clic par `tasks.steps`.
 - **La tâche avance seule** (`Task::statusFromSteps`, recopiée côté React pour l'affichage immédiat) : une étape cochée →
   En cours ; toutes cochées → Terminé ; tout décoché depuis Terminé → À faire. Le formulaire de la tâche n'envoie jamais
   les étapes (`update()` les ignore) pour ne pas écraser ce qui a été coché entre-temps.
@@ -151,7 +167,6 @@ Il retient **l'image** d'un sujet, pas son titre : tout doit rester graphique.
   Pictogramme terminal pour une commande (`isCode` : catégorie technique ou contenu qui commence comme une commande),
   ampoule pour une astuce, couleur par catégorie. Recherche sans accents, tous les mots ; touche `/` pour chercher.
   Une carte « Carnet » sur le tableau des tâches cherche et copie sans changer de page (3 résultats).
-  Une fiche peut aussi être importée comme liste d'étapes d'une tâche.
 - **Journal** (`task_events`, tenu par `Task::booted()` quel que soit le chemin : tableau, Démarrer, Notes, Veille) :
   `created`, `started`, `step` (texte de l'étape), `waiting` (qui), `followup`, `received`, `done`, `reopened`. Titre
   recopié (la tâche peut être renommée ou supprimée). L'occurrence suivante d'une tâche répétée n'est pas notée
@@ -159,15 +174,18 @@ Il retient **l'image** d'un sujet, pas son titre : tout doit rester graphique.
 - **Bilan** (`tasks/report.tsx`, `ReportController`, `?period=day|week&date=`) : chiffres (terminées, étapes,
   relances, ajoutées), fil de la journée (faits posés sur les heures) ou barres empilées par jour pour la semaine,
   puis Terminé, Avancé (barre d'étapes + étapes cochées), En attente, Ajouté, À suivre, et un **commentaire libre par
-  jour** (`task_days`). Kevin partage par ses propres moyens : « Copier » produit un texte brut pour un mail ou une
-  messagerie, « Imprimer » passe par l'impression du navigateur (PDF possible) ; rail, panneau et boutons ont
-  `print:hidden`.
+  jour** (`task_days`), plus une section Réunions. Le contenu à partager est calculé une seule fois par
+  `App\Services\TaskReport` (prop `summary`) : « Copier » met une liste dans le presse-papiers (HTML avec titres et
+  puces pour Outlook ou Teams, texte brut sinon), « Exporter » donne un PDF sobre et neutre
+  (`resources/views/reports/tasks.blade.php`, Dompdf) ou un `.txt` (`tasks.report.export?format=pdf|txt`), ou
+  l'impression du navigateur (rail, panneau et boutons en `print:hidden`).
 - **Méthode** (`tasks/method.tsx`, `MethodController`, `config/method.php`) : conseils d'organisation rangés par moment
   (matin, prioriser, pendant la journée, attentes, fin de journée, semaine, métier), proposés par Claude, chacun avec
   un bouton pour l'appliquer (`?focus=1` ouvre Démarrer sur le tableau). Kevin y ajoute **ses propres règles**
   (`work_rules`). Ce n'est pas le Carnet : le Carnet garde des commandes, la Méthode dit comment s'organiser.
   Sur le tableau, un **conseil du moment** (`adviceForNow` dans `components/method.tsx`) : relances dues, plus de
-  3 en cours, vendredi après-midi, après 16 h, avant 10 h, sinon un conseil par jour ; masquable jusqu'au lendemain.
+  3 en cours, vendredi après-midi, après 16 h, avant 10 h, sinon un conseil qui change chaque heure ; bouton « un autre »
+  pour faire défiler (Kevin voulait en voir plus souvent de différents) ; masquable jusqu'au lendemain.
 - **Pastille** sur le rail et l'accueil : tâches du tableau à échéance atteinte + relances dues.
 
 Fuseau de l'application : Europe/Paris (les séries et échéances en dépendent).

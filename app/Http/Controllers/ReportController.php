@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\TaskReport;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
@@ -9,49 +11,32 @@ use Inertia\Inertia;
 /** Bilan du jour ou de la semaine : ce qui a été fait, d'après le journal des tâches, à relire ou à partager. */
 class ReportController extends Controller
 {
-    private const TASK = ['id', 'title', 'status', 'tag', 'icon', 'hue', 'steps', 'due_date', 'completed_at', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups'];
-
-    public function show(Request $request)
+    public function show(Request $request, TaskReport $report)
     {
         $user = $request->user();
-        $week = $request->query('period') === 'week';
-        try {
-            $date = Carbon::parse((string) $request->query('date', today()->toDateString()))->startOfDay();
-        } catch (\Throwable) {
-            $date = today();
-        }
-        $from = $week ? $date->copy()->startOfWeek() : $date->copy();
-        $to = $week ? $from->copy()->endOfWeek() : $from->copy()->endOfDay();
-        $span = $week ? 7 : 1;
 
-        $events = $user->taskEvents()->whereBetween('created_at', [$from, $to])->orderBy('created_at')
-            ->get(['id', 'task_id', 'title', 'type', 'detail', 'created_at']);
-        $done = $user->tasks()->where('status', 'done')->whereBetween('completed_at', [$from, $to])->orderBy('completed_at')->get(self::TASK);
-        $tasks = $user->tasks()->whereIn('id', $events->pluck('task_id')->filter()->unique())->get(self::TASK);
-
-        // Ce qui reste ouvert, vu depuis la fin de la période : en attente, en cours, et les échéances de la période suivante.
-        $open = $user->tasks()->onBoard()->where('status', '!=', 'done');
-        $nextEnd = $to->copy()->addDays($span);
-
-        return Inertia::render('tasks/report', [
-            'period' => $week ? 'week' : 'day',
-            'date' => $from->toDateString(),
-            'from' => $from->toDateString(),
-            'to' => $to->toDateString(),
-            'prev' => $from->copy()->subDays($span)->toDateString(),
-            'next' => $to->copy()->addDay()->lte(today()->endOfDay()) ? $to->copy()->addDay()->toDateString() : null,
-            'events' => $events,
-            'done' => $done,
-            'tasks' => $tasks,
-            'waiting' => (clone $open)->where('status', 'waiting')->orderBy('waiting_since')->get(self::TASK),
-            'upcoming' => (clone $open)->where(fn ($q) => $q->where('status', 'doing')
-                ->orWhere(fn ($q) => $q->whereNotNull('due_date')->whereDate('due_date', '<=', $nextEnd->toDateString())))
-                ->where('status', '!=', 'waiting')->orderByRaw('due_date is null')->orderBy('due_date')->limit(12)->get(self::TASK),
-            'notes' => $user->taskDays()->whereDate('day', '>=', $from->toDateString())->whereDate('day', '<=', $to->toDateString())->orderBy('day')->get(['day', 'note']),
+        return Inertia::render('tasks/report', $report->build($user, $this->week($request), $this->date($request)) + [
             'openTasks' => $user->tasks()->onBoard()->where('status', '!=', 'done')->count(),
             'practiceCount' => $user->practices()->count(),
             'archivedCount' => $user->tasks()->archived()->count(),
             'canWrite' => $user->canWrite(),
+        ]);
+    }
+
+    /** Le bilan en fichier : texte brut (.txt) ou PDF sobre, à envoyer ou à garder. */
+    public function export(Request $request, TaskReport $report)
+    {
+        $week = $this->week($request);
+        $data = $report->build($request->user(), $week, $this->date($request));
+        $name = 'bilan-'.($week ? 'semaine-' : '').$data['from'];
+
+        if ($request->query('format') === 'pdf') {
+            return Pdf::loadView('reports.tasks', ['s' => $data['summary'], 'week' => $week, 'author' => $request->user()->name])->download("{$name}.pdf");
+        }
+
+        return response(TaskReport::text($data['summary'], $week), 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$name}.txt\"",
         ]);
     }
 
@@ -70,5 +55,19 @@ class ReportController extends Controller
         }
 
         return back();
+    }
+
+    private function week(Request $request): bool
+    {
+        return $request->query('period') === 'week';
+    }
+
+    private function date(Request $request): Carbon
+    {
+        try {
+            return Carbon::parse((string) $request->query('date', today()->toDateString()))->startOfDay();
+        } catch (\Throwable) {
+            return today();
+        }
     }
 }

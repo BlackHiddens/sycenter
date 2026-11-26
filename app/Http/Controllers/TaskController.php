@@ -12,7 +12,8 @@ use Inertia\Inertia;
 /** Tableau de tâches personnel : chacun ne voit que les siennes. */
 class TaskController extends Controller
 {
-    private const COLUMNS = ['id', 'title', 'notes', 'status', 'priority', 'tag', 'due_date', 'completed_at', 'recurrence', 'steps', 'icon', 'hue', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups'];
+    private const COLUMNS = ['id', 'title', 'notes', 'status', 'priority', 'tag', 'due_date', 'completed_at', 'recurrence', 'steps', 'icon', 'hue', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups',
+        'kind', 'meeting_at', 'meeting_minutes', 'location', 'attendees', 'size', 'waiting_kind', 'started_at'];
 
     public function index(Request $request)
     {
@@ -100,13 +101,14 @@ class TaskController extends Controller
     public function move(Request $request, Task $task)
     {
         $this->guard($request, $task);
-        $v = $request->validate(['status' => 'required|in:todo,doing,waiting,done', 'before' => 'nullable|integer', 'waiting_for' => 'nullable|string|max:80']);
+        $v = $request->validate(['status' => 'required|in:todo,doing,waiting,done', 'before' => 'nullable|integer', 'waiting_for' => 'nullable|string|max:80',
+            'waiting_kind' => ['nullable', Rule::in(Task::WAITING_KINDS)]]);
         $ids = $request->user()->tasks()->where('status', $v['status'])->whereKeyNot($task->id)->orderBy('position')->orderBy('id')->pluck('id')->all();
         $at = array_search($v['before'] ?? null, $ids, true);
         array_splice($ids, $at === false ? count($ids) : $at, 0, [$task->id]);
 
         $was = $task->status;
-        $task->update(['status' => $v['status']] + (array_key_exists('waiting_for', $v) ? ['waiting_for' => $v['waiting_for']] : []));
+        $task->update(['status' => $v['status']] + Arr::only($v, ['waiting_for', 'waiting_kind']));
         foreach ($ids as $position => $id) {
             Task::whereKey($id)->update(['position' => $position]);
         }
@@ -121,6 +123,20 @@ class TaskController extends Controller
         $this->guard($request, $task);
         abort_unless($task->status === 'waiting', 422);
         $task->update(['follow_up_on' => today()->addDays(Task::FOLLOW_UP_DAYS), 'follow_ups' => min(255, $task->follow_ups + 1)]);
+
+        return back();
+    }
+
+    /** Refaire la même chose : une copie de la tâche, étapes décochées, à faire. Utile pour une procédure qui revient. */
+    public function duplicate(Request $request, Task $task)
+    {
+        $this->guard($request, $task);
+        $copy = $task->replicate(['completed_at', 'archived_at', 'waiting_for', 'waiting_since', 'follow_up_on', 'follow_ups', 'waiting_kind', 'started_at', 'recurrence']);
+        $copy->fill([
+            'title' => mb_substr($task->title, 0, 160), 'status' => 'todo', 'due_date' => null, 'meeting_at' => null,
+            'steps' => collect($task->steps ?? [])->map(fn ($s) => ['text' => $s['text'], 'done' => false])->all(),
+            'position' => $this->lastPosition($request, 'todo'),
+        ])->save();
 
         return back();
     }
@@ -180,6 +196,12 @@ class TaskController extends Controller
     {
         $done = $task->status === 'done';
         $task->update(['completed_at' => $done ? ($task->completed_at ?? now()) : null]);
+        // « En cours depuis » : le jour où la tâche a été commencée ; revenue à faire, elle repart de zéro.
+        if ($task->status === 'doing' && ! $task->started_at) {
+            $task->update(['started_at' => now()]);
+        } elseif ($task->status === 'todo' && $task->started_at) {
+            $task->update(['started_at' => null]);
+        }
         // Entrée en attente : on note depuis quand, et la première relance tombe quelques jours plus tard.
         // Sortie de l'attente : la relance n'a plus d'objet ; on garde qui on attendait, pour mémoire.
         if ($task->status === 'waiting' && $previousStatus !== 'waiting') {
@@ -192,14 +214,18 @@ class TaskController extends Controller
         }
 
         $from = $task->due_date && $task->due_date->isFuture() ? $task->due_date->copy() : today();
+        $step = fn (Carbon $d) => match ($task->recurrence) {
+            'daily' => $d->addDay(), 'weekly' => $d->addWeek(), 'monthly' => $d->addMonthNoOverflow(),
+        };
         // L'occurrence suivante n'est pas une « nouvelle » tâche du jour : pas d'entrée dans le journal.
         Task::withoutEvents(fn () => Task::create([
             'user_id' => $task->user_id, 'title' => $task->title, 'notes' => $task->notes, 'priority' => $task->priority, 'tag' => $task->tag,
             'recurrence' => $task->recurrence, 'status' => 'todo',
             'steps' => collect($task->steps ?? [])->map(fn ($s) => ['text' => $s['text'], 'done' => false])->all(),
-            'due_date' => match ($task->recurrence) {
-                'daily' => $from->addDay(), 'weekly' => $from->addWeek(), 'monthly' => $from->addMonthNoOverflow(),
-            },
+            'due_date' => $task->kind === 'meeting' && ! $task->due_date ? null : $step($from),
+            // Réunion répétée : même heure, à la date suivante.
+            'kind' => $task->kind, 'meeting_at' => $task->meeting_at ? $step($task->meeting_at->copy()) : null, 'meeting_minutes' => $task->meeting_minutes,
+            'location' => $task->location, 'attendees' => $task->attendees, 'size' => $task->size, 'icon' => $task->icon, 'hue' => $task->hue,
             'position' => Task::where('user_id', $task->user_id)->where('status', 'todo')->max('position') + 1,
         ]));
         $task->update(['recurrence' => null]);
@@ -233,11 +259,23 @@ class TaskController extends Controller
             'icon' => ['nullable', Rule::in(Task::ICONS)],
             'hue' => ['nullable', Rule::in(Task::HUES)],
             'waiting_for' => 'nullable|string|max:80',
+            'waiting_kind' => ['nullable', Rule::in(Task::WAITING_KINDS)],
             'follow_up_on' => 'nullable|date',
+            'kind' => 'nullable|in:task,meeting',
+            'meeting_at' => 'nullable|required_if:kind,meeting|date',
+            'meeting_minutes' => 'nullable|integer|min:5|max:600',
+            'location' => 'nullable|string|max:160',
+            'attendees' => 'nullable|string|max:200',
+            'size' => ['nullable', Rule::in(Task::SIZES)],
             'steps' => 'nullable|array|max:30',
             'steps.*.text' => 'required|string|max:160',
             'steps.*.done' => 'boolean',
-        ], [], ['title' => 'titre', 'due_date' => 'échéance', 'tag' => 'étiquette', 'recurrence' => 'répétition', 'steps.*.text' => 'étape', 'waiting_for' => 'en attente de', 'follow_up_on' => 'date de relance']);
+        ], [], ['title' => 'titre', 'due_date' => 'échéance', 'tag' => 'étiquette', 'recurrence' => 'répétition', 'steps.*.text' => 'étape', 'waiting_for' => 'en attente de', 'follow_up_on' => 'date de relance', 'meeting_at' => 'date de la réunion', 'meeting_minutes' => 'durée', 'location' => 'lieu', 'attendees' => 'participants']);
+        // Une tâche ordinaire n'a ni horaire ni lieu de réunion.
+        $v['kind'] = $v['kind'] ?? 'task';
+        if ($v['kind'] === 'task') {
+            $v = array_merge($v, ['meeting_at' => null, 'meeting_minutes' => null, 'location' => null, 'attendees' => null]);
+        }
         if (isset($v['steps'])) {
             $v['steps'] = array_map(fn ($s) => ['text' => $s['text'], 'done' => (bool) ($s['done'] ?? false)], $v['steps']);
         }
