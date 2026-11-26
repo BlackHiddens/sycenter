@@ -73,10 +73,10 @@ export function TaskTile({ icon, hue, tag, title, priority, className }: { icon:
 }
 
 /** Taille d'une tâche, à la louche : on voit les gros morceaux sans compter les heures. */
-export const sizes: Record<string, { label: string; icon: LucideIcon }> = {
-    quick: { label: 'Rapide', icon: Zap },
-    half: { label: 'Demi-journée', icon: Clock3 },
-    long: { label: 'Gros morceau', icon: Mountain },
+export const sizes: Record<string, { label: string; short: string; icon: LucideIcon }> = {
+    quick: { label: 'Rapide', short: 'Rapide', icon: Zap },
+    half: { label: 'Demi-journée', short: '½ journée', icon: Clock3 },
+    long: { label: 'Gros morceau', short: 'Gros', icon: Mountain },
 };
 
 /** Ce qu'on attend. Une personne se relance ; une livraison, une validation ou une date se vérifient. */

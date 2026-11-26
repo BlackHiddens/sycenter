@@ -75,6 +75,9 @@ d'app et aux états. Ne pas copier le code de ce template, seulement son langage
     dans l'en-tête en dessous (`app-layout.tsx`).
   - *Téléphone* : le rail devient une barre en bas de l'écran ; les apps « à venir » y sont masquées.
   - *Documents* : sous 1280 px, bascule « Saisie / Aperçu » au lieu d'empiler les deux.
+  - *Fenêtre d'une tâche* : à partir de 1024 px, deux colonnes (étapes à gauche, fiche à droite) dans une fenêtre
+    large (jusqu'à 72 rem) qui tient dans l'écran, chaque colonne défilant seule si besoin. Kevin trouvait la fenêtre
+    étroite et le défilement désagréable. En dessous, tout s'empile.
 
 ## App Documents
 

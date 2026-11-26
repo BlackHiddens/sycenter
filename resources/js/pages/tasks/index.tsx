@@ -447,13 +447,16 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
             </div>
 
             <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-                <DialogContent className="max-h-[90svh] overflow-y-auto">
+                {/* Grand écran : deux colonnes (étapes à gauche, fiche à droite), chacune défile seule si besoin ; la fenêtre tient dans l'écran.
+                    Petit écran : tout s'empile et la fenêtre défile. */}
+                <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-2xl lg:max-w-5xl lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden xl:max-w-6xl">
+                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:pr-8">
                     <DialogHeader>
                         <DialogTitle>{editing === 'new' ? (meetingForm ? 'Nouvelle réunion' : 'Nouvelle tâche') : meetingForm ? 'La réunion' : 'La tâche'}</DialogTitle>
                         <DialogDescription>{meetingForm ? 'Quand, où, avec qui. Les étapes servent à la préparer et à noter les suites.' : editing === 'new' ? 'Un titre suffit. Les étapes t\'aideront à ne rien oublier.' : 'Coche les étapes au fur et à mesure : la tâche avance toute seule.'}</DialogDescription>
                     </DialogHeader>
                     {canWrite && (
-                        <div className="bg-muted grid grid-cols-2 gap-0.5 rounded-lg p-0.5" role="radiogroup" aria-label="Type">
+                        <div className="bg-muted grid grid-cols-2 gap-0.5 rounded-lg p-0.5 lg:w-72" role="radiogroup" aria-label="Type">
                             {([['task', ListTodo, 'Tâche'], ['meeting', Users, 'Réunion']] as const).map(([k, Icon, label]) => (
                                 <button type="button" key={k} role="radio" aria-checked={form.data.kind === k} onClick={() => form.setData('kind', k)}
                                     className={cn('flex h-8 items-center justify-center gap-1.5 rounded-md text-sm font-medium', form.data.kind === k ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
@@ -462,7 +465,9 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                             ))}
                         </div>
                     )}
-                    <section className="grid gap-2" aria-label="Étapes">
+                    </div>
+                    <div className="grid min-w-0 gap-4 lg:min-h-0 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-6">
+                    <section className="grid min-w-0 content-start gap-2 lg:min-h-0 lg:overflow-y-auto lg:pr-1" aria-label="Étapes">
                         <h3 className="flex items-center gap-2 text-[0.8125rem] font-semibold">
                             {meetingForm ? 'Préparer et suites' : 'Étapes'}{(open ? open.steps : form.data.steps)?.length ? <Pill>{`${(open ? open.steps! : form.data.steps).filter((s) => s.done).length}/${(open ? open.steps! : form.data.steps).length}`}</Pill> : null}
                         </h3>
@@ -472,7 +477,7 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                             <StepPath steps={form.data.steps} onChange={(s) => form.setData('steps', s)} canWrite={canWrite} />
                         )}
                     </section>
-                    <form onSubmit={submit} className="grid gap-4 border-t pt-4">
+                    <form onSubmit={submit} className="grid min-w-0 content-start gap-4 border-t pt-4 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:pt-0 lg:pr-1 lg:pl-6">
                         <label className="grid gap-1.5 text-[0.8125rem] font-medium">{meetingForm ? 'Sujet' : 'Titre'}<input className={fieldClass} required maxLength={160} autoFocus={editing === 'new'} disabled={!canWrite} placeholder={meetingForm ? 'Comité de suivi GLPI' : undefined} value={form.data.title} onChange={(e) => form.setData('title', e.target.value)} />{form.errors.title && <span className="text-danger text-xs font-normal">{form.errors.title}</span>}</label>
                         {meetingForm ? (
                             <div className="grid gap-3 rounded-2xl border p-3.5 sm:grid-cols-2" style={{ background: `color-mix(in oklab, ${MEETING} 6%, var(--card))`, borderColor: `color-mix(in oklab, ${MEETING} 20%, var(--border))` }}>
@@ -487,7 +492,7 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                                     <TaskTile icon={form.data.icon || null} hue={form.data.hue || null} tag={form.data.tag || null} title={form.data.title || '?'} priority={form.data.priority as Priority} className="size-8" />
                                     Image de la tâche
                                 </legend>
-                                <div className="grid grid-cols-8 gap-1" role="radiogroup" aria-label="Pictogramme">
+                                <div className="grid grid-cols-8 gap-1 lg:grid-cols-12" role="radiogroup" aria-label="Pictogramme">
                                     {Object.entries(taskIcons).map(([key, { icon: Icon, label }]) => (
                                         <button type="button" key={key} role="radio" aria-checked={form.data.icon === key} aria-label={label} title={label}
                                             onClick={() => form.setData('icon', form.data.icon === key ? '' : key)}
@@ -527,7 +532,7 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                                         {Object.entries(sizes).map(([k, z]) => (
                                             <button type="button" key={k} role="radio" aria-checked={form.data.size === k} onClick={() => form.setData('size', form.data.size === k ? '' : k)} title={z.label}
                                                 className={cn('flex h-8 items-center justify-center gap-1 rounded-md text-xs font-medium', form.data.size === k ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
-                                                <z.icon className="size-3.5 shrink-0" /><span className="truncate">{z.label}</span>
+                                                <z.icon className="size-3.5 shrink-0" /><span className="truncate">{z.short}</span>
                                             </button>
                                         ))}
                                     </div>
@@ -551,7 +556,7 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                             </div>
                         )}
                         <label className="grid gap-1.5 text-[0.8125rem] font-medium">{meetingForm ? 'Notes, ordre du jour' : 'Notes'}<textarea className={`${fieldClass} h-auto py-2`} rows={2} disabled={!canWrite} value={form.data.notes} onChange={(e) => form.setData('notes', e.target.value)} /></label>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             {editing === 'new' && !meetingForm && <label className="grid gap-1.5 text-[0.8125rem] font-medium">Colonne<select className={fieldClass} value={form.data.status} onChange={(e) => form.setData('status', e.target.value as Status)}>{columns.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>}
                             {!meetingForm && <label className="grid gap-1.5 text-[0.8125rem] font-medium">Échéance<input className={fieldClass} type="date" disabled={!canWrite} value={form.data.due_date} onChange={(e) => form.setData('due_date', e.target.value)} /></label>}
                             <label className="grid gap-1.5 text-[0.8125rem] font-medium">Répétition<select className={fieldClass} disabled={!canWrite} value={form.data.recurrence} onChange={(e) => form.setData('recurrence', e.target.value)}><option value="">Jamais</option>{Object.entries(repeats).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -570,6 +575,7 @@ export default function Tasks({ tasks, archivedCount, activity, streak, notebook
                             </DialogFooter>
                         )}
                     </form>
+                    </div>
                 </DialogContent>
             </Dialog>
 
