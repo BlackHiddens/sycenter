@@ -13,7 +13,7 @@ use Illuminate\Support\Collection;
  */
 class TaskReport
 {
-    public const TASK = ['id', 'title', 'status', 'tag', 'icon', 'hue', 'steps', 'due_date', 'completed_at', 'waiting_for', 'waiting_kind', 'waiting_since',
+    public const TASK = ['id', 'title', 'status', 'priority', 'tag', 'icon', 'hue', 'steps', 'due_date', 'completed_at', 'waiting_for', 'waiting_kind', 'waiting_since',
         'follow_up_on', 'follow_ups', 'kind', 'meeting_at', 'meeting_minutes', 'location', 'attendees', 'size', 'started_at'];
 
     public function build(User $user, bool $week, Carbon $date): array
@@ -30,11 +30,15 @@ class TaskReport
         $open = $user->tasks()->onBoard()->where('status', '!=', 'done');
         $waiting = (clone $open)->where('status', 'waiting')->orderBy('waiting_since')->get(self::TASK);
         $meetings = $user->tasks()->where('kind', 'meeting')->whereBetween('meeting_at', [$from, $to])->orderBy('meeting_at')->get(self::TASK);
-        // À suivre : en cours, ou à échéance d'ici la fin de la période suivante (réunions comprises).
-        $upcoming = (clone $open)->where('status', '!=', 'waiting')->where(fn ($q) => $q->where('status', 'doing')
-            ->orWhere(fn ($q) => $q->whereNotNull('due_date')->whereDate('due_date', '<=', $nextEnd->toDateString()))
+        // Reste à faire sur la période : en cours, en retard, ou à échéance d'ici sa fin (les réunions ont leur section).
+        $remaining = (clone $open)->where('status', '!=', 'waiting')->where('kind', '!=', 'meeting')
+            ->where(fn ($q) => $q->where('status', 'doing')->orWhere(fn ($q) => $q->whereNotNull('due_date')->whereDate('due_date', '<=', $to->toDateString())))
+            ->orderByRaw('due_date is null')->orderBy('due_date')->limit(15)->get(self::TASK);
+        // La période suivante seulement : demain, ou la semaine prochaine (échéances et réunions).
+        $upcoming = (clone $open)->where('status', '!=', 'waiting')->where(fn ($q) => $q
+            ->where(fn ($q) => $q->whereNotNull('due_date')->whereDate('due_date', '>', $to->toDateString())->whereDate('due_date', '<=', $nextEnd->toDateString()))
             ->orWhere(fn ($q) => $q->where('kind', 'meeting')->where('meeting_at', '>', $to)->where('meeting_at', '<=', $nextEnd)))
-            ->orderByRaw('coalesce(meeting_at, due_date) is null')->orderByRaw('coalesce(meeting_at, due_date)')->limit(12)->get(self::TASK);
+            ->orderByRaw('coalesce(meeting_at, due_date)')->limit(15)->get(self::TASK);
         $notes = $user->taskDays()->whereDate('day', '>=', $from->toDateString())->whereDate('day', '<=', $to->toDateString())->orderBy('day')->get(['day', 'note']);
 
         return [
@@ -48,14 +52,15 @@ class TaskReport
             'tasks' => $tasks,
             'waiting' => $waiting,
             'meetings' => $meetings,
+            'remaining' => $remaining,
             'upcoming' => $upcoming,
             'notes' => $notes,
-            'summary' => $this->summary($week, $from, $to, $events, $done, $tasks, $waiting, $meetings, $upcoming, $notes),
+            'summary' => $this->summary($week, $from, $to, $events, $done, $tasks, $waiting, $meetings, $remaining, $upcoming, $notes),
         ];
     }
 
     /** Titre, puis sections de lignes courtes, puis commentaires : lisible en texte brut comme en PDF. */
-    private function summary(bool $week, Carbon $from, Carbon $to, Collection $events, Collection $done, Collection $tasks, Collection $waiting, Collection $meetings, Collection $upcoming, Collection $notes): array
+    private function summary(bool $week, Carbon $from, Carbon $to, Collection $events, Collection $done, Collection $tasks, Collection $waiting, Collection $meetings, Collection $remaining, Collection $upcoming, Collection $notes): array
     {
         $fr = fn (Carbon $d, string $f) => $d->copy()->locale('fr')->translatedFormat($f);
         $doneIds = $done->pluck('id')->all();
@@ -91,9 +96,13 @@ class TaskReport
                 .(($t->waiting_kind ?? 'person') === 'person' ? 'attente de '.($t->waiting_for ?: 'retour') : 'attente : '.($t->waiting_for ?: 'déblocage'))
                 .' depuis '.$days($since($t)).(in_array($t->id, $chased, true) ? ', relancé' : ''))->values()->all()],
             ['key' => 'added', 'title' => 'Ajouté', 'lines' => $events->where('type', 'created')->filter(fn ($e) => ! in_array($e->task_id, $doneIds, true))->pluck('title')->values()->all()],
-            ['key' => 'upcoming', 'title' => $week ? 'La semaine prochaine' : 'À suivre', 'lines' => $upcoming->map(fn ($t) => $t->kind === 'meeting' && $t->meeting_at
-                ? 'Réunion : '.$t->title.' ('.$fr($t->meeting_at, 'l j F, H\hi').')'
-                : $t->title.($t->due_date ? ' (échéance '.$fr($t->due_date, 'j M').')' : ($t->status === 'doing' ? ' (en cours)' : '')))->values()->all()],
+            ['key' => 'remaining', 'title' => $week ? 'Reste cette semaine' : 'Reste à faire', 'lines' => $remaining->map(fn ($t) => $t->title.' ('.collect([
+                $t->status === 'doing' ? 'en cours' : null,
+                $t->due_date ? ($t->due_date->lt(today()) ? 'en retard, ' : '').'échéance '.$fr($t->due_date, 'j M') : null,
+            ])->filter()->implode(', ').')')->values()->all()],
+            ['key' => 'upcoming', 'title' => $week ? 'La semaine prochaine' : 'Demain', 'lines' => $upcoming->map(fn ($t) => $t->kind === 'meeting' && $t->meeting_at
+                ? 'Réunion : '.$t->title.' ('.$fr($t->meeting_at, $week ? 'l j F, H\hi' : 'H\hi').')'
+                : $t->title.($week ? ' (échéance '.$fr($t->due_date, 'l j M').')' : ''))->values()->all()],
         ];
 
         return [

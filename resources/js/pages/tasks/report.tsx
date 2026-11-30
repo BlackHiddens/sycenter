@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     BellRing, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheckBig, ClipboardCopy, Download, FileText, Footprints, Hourglass, Inbox, type LucideIcon,
-    MapPin, MessageSquareText, Play, Plus, Printer, RotateCcw, TrendingUp, Users,
+    ListChecks, MapPin, MessageSquareText, Play, Plus, Printer, RotateCcw, TrendingUp, Users,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 
@@ -24,7 +24,7 @@ type T = {
 type Summary = { title: string; sections: { key: string; title: string; lines: string[] }[]; comments: { day: string; label: string; text: string }[] };
 type Props = {
     period: 'day' | 'week'; date: string; from: string; to: string; prev: string; next: string | null;
-    events: Ev[]; done: T[]; tasks: T[]; waiting: T[]; meetings: T[]; upcoming: T[]; notes: { day: string; note: string }[]; summary: Summary;
+    events: Ev[]; done: T[]; tasks: T[]; waiting: T[]; meetings: T[]; remaining: T[]; upcoming: T[]; notes: { day: string; note: string }[]; summary: Summary;
     openTasks: number; practiceCount: number; archivedCount: number; canWrite: boolean;
 };
 
@@ -62,10 +62,10 @@ function Section({ icon: Icon, title, count, children, className }: { icon: Luci
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-sm">{children}</p>;
 
-export default function Report({ period, from, to, prev, next, events, done, tasks, waiting, meetings, upcoming, notes, summary, openTasks, practiceCount, archivedCount, canWrite }: Props) {
+export default function Report({ period, from, to, prev, next, events, done, tasks, waiting, meetings, remaining, upcoming, notes, summary, openTasks, practiceCount, archivedCount, canWrite }: Props) {
     const week = period === 'week';
     const today = new Date().toLocaleDateString('en-CA');
-    const byId = new Map(tasks.concat(done, waiting, upcoming).map((t) => [t.id, t]));
+    const byId = new Map(tasks.concat(done, waiting, remaining, upcoming).map((t) => [t.id, t]));
     const of = (type: Type) => events.filter((e) => e.type === type);
     const doneIds = new Set(done.map((t) => t.id));
 
@@ -306,15 +306,31 @@ export default function Report({ period, from, to, prev, next, events, done, tas
                         )}
                     </Section>
 
-                    <Section icon={CalendarClock} title={week ? 'La semaine prochaine' : 'À suivre'} count={upcoming.length}>
-                        {upcoming.length === 0 ? <Empty>Pas d'échéance proche ni de tâche en cours.</Empty> : (
+                    <Section icon={ListChecks} title={week ? 'Reste cette semaine' : 'Reste à faire'} count={remaining.length}>
+                        {remaining.length === 0 ? <Empty>{week ? 'Rien en cours ni à échéance cette semaine.' : 'Rien en cours ni à échéance aujourd’hui.'}</Empty> : (
+                            <ul className="grid gap-2">
+                                {remaining.map((t) => (
+                                    <li key={t.id} className="flex min-w-0 items-center gap-2.5">
+                                        <TaskTile icon={t.icon} hue={t.hue} tag={t.tag} title={t.title} priority={t.priority} className="size-8" />
+                                        <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{t.title}</span>
+                                        {t.status === 'doing' && <Pill>En cours</Pill>}
+                                        {t.due_date && <Pill tone={t.due_date < today ? 'danger' : t.due_date === today ? 'warning' : 'neutral'}>{t.due_date < today ? `Retard · ${short(t.due_date)}` : short(t.due_date)}</Pill>}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </Section>
+
+                    <Section icon={CalendarClock} title={week ? 'La semaine prochaine' : 'Demain'} count={upcoming.length}>
+                        {upcoming.length === 0 ? <Empty>{week ? 'Rien de prévu la semaine prochaine.' : 'Rien de prévu demain.'}</Empty> : (
                             <ul className="grid gap-2">
                                 {upcoming.map((t) => (
                                     <li key={t.id} className="flex min-w-0 items-center gap-2.5">
-                                        <TaskTile icon={t.icon} hue={t.hue} tag={t.tag} title={t.title} className="size-8" />
+                                        {t.kind === 'meeting' ? <MeetingTile at={t.meeting_at} className="w-9 [&>span:first-child]:py-0.5 [&>span:last-child]:py-1 [&>span:last-child]:text-[0.6875rem]" />
+                                            : <TaskTile icon={t.icon} hue={t.hue} tag={t.tag} title={t.title} priority={t.priority} className="size-8" />}
                                         <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{t.title}</span>
-                                        {t.kind === 'meeting' && t.meeting_at ? <Pill>{`${short(t.meeting_at.slice(0, 10))} · ${meetingSpan(t.meeting_at, null)}`}</Pill>
-                                            : t.due_date ? <Pill tone={t.due_date < today ? 'danger' : t.due_date === today ? 'warning' : 'neutral'}>{short(t.due_date)}</Pill> : <Pill>En cours</Pill>}
+                                        {t.kind === 'meeting' && t.meeting_at ? <Pill>{`${week ? `${short(t.meeting_at.slice(0, 10))} · ` : ''}${meetingSpan(t.meeting_at, null)}`}</Pill>
+                                            : t.due_date && week ? <Pill>{day(t.due_date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })}</Pill> : null}
                                     </li>
                                 ))}
                             </ul>

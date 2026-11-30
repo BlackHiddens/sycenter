@@ -671,4 +671,26 @@ class PlatformTest extends TestCase
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
         $this->actingAs($user)->get('/tasks/report')->assertInertia(fn ($page) => $page->has('meetings', 1)->where('summary.sections.0.key', 'done'));
     }
+
+    /** bilan de la semaine : ce qui reste cette semaine n'est pas confondu avec la semaine prochaine */
+    public function test_report_week_separates_this_week_from_next_week(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 25)->setTime(10, 0)); // un mercredi
+        $user = $this->member(['tasks']);
+        $user->tasks()->create(['title' => 'En retard', 'due_date' => '2026-11-20']);
+        $user->tasks()->create(['title' => 'Vendredi', 'due_date' => '2026-11-27']);
+        $user->tasks()->create(['title' => 'En cours sans date', 'status' => 'doing']);
+        $user->tasks()->create(['title' => 'Mardi prochain', 'due_date' => '2026-12-01']);
+        $user->tasks()->create(['title' => 'Plus tard', 'due_date' => '2026-12-20']);
+        $user->tasks()->create(['title' => 'Comité', 'kind' => 'meeting', 'meeting_at' => '2026-12-02 14:00']);
+
+        $this->actingAs($user)->get('/tasks/report?period=week')->assertInertia(fn ($page) => $page
+            ->where('remaining', fn ($r) => collect($r)->pluck('title')->sort()->values()->all() === ['En cours sans date', 'En retard', 'Vendredi'])
+            ->where('upcoming', fn ($u) => collect($u)->pluck('title')->all() === ['Mardi prochain', 'Comité'])
+            ->where('summary.sections', fn ($s) => collect($s)->pluck('title')->contains('Reste cette semaine') && collect($s)->pluck('title')->contains('La semaine prochaine')));
+
+        $this->actingAs($user)->get('/tasks/report')->assertInertia(fn ($page) => $page
+            ->where('remaining', fn ($r) => collect($r)->pluck('title')->sort()->values()->all() === ['En cours sans date', 'En retard'])
+            ->has('upcoming', 0));
+    }
 }

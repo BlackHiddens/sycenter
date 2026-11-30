@@ -20,7 +20,7 @@ Base de départ : `laravel/react-starter-kit`. L'ancien starter Metronic / Larav
 composer install && npm install && cp .env.example .env && php artisan key:generate
 php artisan migrate && php artisan sycenter:owner mail@exemple.fr "Nom"   # compte propriétaire
 composer run dev          # serveur + Vite
-php artisan test          # 52 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
+php artisan test          # 53 tests, tous dans tests/Feature (PlatformTest couvre la plateforme)
 npm run contrast          # contraste WCAG des thèmes, doit rester à 100 %
 npx tsc --noEmit && vendor/bin/pint
 ```
@@ -176,7 +176,9 @@ Il retient **l'image** d'un sujet, pas son titre : tout doit rester graphique.
   (`Task::withoutEvents`). Le journal a démarré le 23/11/2026 : avant, seul `completed_at` est connu.
 - **Bilan** (`tasks/report.tsx`, `ReportController`, `?period=day|week&date=`) : chiffres (terminées, étapes,
   relances, ajoutées), fil de la journée (faits posés sur les heures) ou barres empilées par jour pour la semaine,
-  puis Terminé, Avancé (barre d'étapes + étapes cochées), En attente, Ajouté, À suivre, et un **commentaire libre par
+  puis Terminé, Avancé (barre d'étapes + étapes cochées), En attente, Ajouté, **Reste à faire / Reste cette semaine**
+  (en cours, en retard, échéance d'ici la fin de la période) et **Demain / La semaine prochaine** (seulement la période
+  suivante : Kevin trouvait étrange de voir les tâches de la semaine annoncées pour la suivante), et un **commentaire libre par
   jour** (`task_days`), plus une section Réunions. Le contenu à partager est calculé une seule fois par
   `App\Services\TaskReport` (prop `summary`) : « Copier » met une liste dans le presse-papiers (HTML avec titres et
   puces pour Outlook ou Teams, texte brut sinon), « Exporter » donne un PDF sobre et neutre
